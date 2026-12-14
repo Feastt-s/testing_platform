@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block content %}
+<form method="post" class="auth-form">
+    {% csrf_token %}
+    <h2 style="margin-bottom:20px;">Вход</h2>
+    {{ form.as_p }}
+    <button type="submit">Войти</button>
+    <p style="margin-top:15px; text-align:center;">
+        Нет аккаунта? <a href="{% url 'register' %}" style="color:#4A90E2;">Регистрация</a>
+    </p>
+</form>
+{% endblock %}

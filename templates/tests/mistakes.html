@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Мои ошибки{% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>Мои ошибки</h1>
+    <p class="muted">Вопросы, в которых вы ошибались и ещё не ответили верно.</p>
+    {% if questions %}
+        <a href="{% url 'practice' %}" class="btn-blue">Тренировка по ошибкам</a>
+    {% endif %}
+</div>
+
+{% for q in questions %}
+    <div class="card review-card bad">
+        <p class="q-text"><b>{{ q.text }}</b></p>
+        <p class="muted small">{{ q.test.discipline.name }} · {{ q.test.title }}</p>
+        <div class="theory">
+            <p class="theory-title">📖 Теория</p>
+            <div class="theory-text">{{ q.explanation }}</div>
+            {% if q.source %}<p class="muted small">Источник: {{ q.source }}</p>{% endif %}
+        </div>
+    </div>
+{% empty %}
+    <div class="card">
+        <p>Ошибок нет — отличная работа! 🎉</p>
+        <a href="{% url 'test_list' %}" class="btn-blue">К тестам</a>
+    </div>
+{% endfor %}
+{% endblock %}

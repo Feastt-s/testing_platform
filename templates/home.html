@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Главная{% endblock %}
+{% block content %}
+<section class="home-hero">
+    <img src="{% static 'img/mascot.png' %}" alt="Маскот" class="mascot">
+    <div class="home-hero-text">
+        <h1>Привет{% if user.is_authenticated %}, {{ user.profile.first_name|default:user.username }}{% endif %}! 👋</h1>
+        <p class="muted">Проверяй знания, проходи тесты и следи за прогрессом.</p>
+        <div class="hero-actions">
+            <a href="{% url 'test_list' %}" class="btn-blue">Пройти тесты</a>
+            <a href="{% url 'rating' %}" class="btn-red">Рейтинг</a>
+        </div>
+    </div>
+</section>
+
+<div class="tiles quick-tiles">
+    <a href="{% url 'test_list' %}" class="tile"><span class="tile-icon">📘</span><span>Все тесты</span></a>
+    <a href="{% url 'favorites' %}" class="tile"><span class="tile-icon">⭐</span><span>Избранное</span></a>
+    <a href="{% url 'mistakes' %}" class="tile"><span class="tile-icon">⚠️</span><span>Мои ошибки</span></a>
+    <a href="{% url 'profile' %}" class="tile"><span class="tile-icon">👤</span><span>Профиль</span></a>
+</div>
+
+<h2 class="section-title">Как это работает</h2>
+<div class="steps">
+    <div class="step"><span>1</span><p>Выбери тест по дисциплине</p></div>
+    <div class="step"><span>2</span><p>Ответь на вопросы и уложись во время</p></div>
+    <div class="step"><span>3</span><p>Получи баллы и разбор ошибок с теорией</p></div>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}Редактирование профиля{% endblock %}
+{% block content %}
+<form method="post" class="auth-form">
+    {% csrf_token %}
+    <h2 style="margin-bottom:20px;">Редактировать профиль</h2>
+    {% if form.non_field_errors %}
+        <div style="color:#e74c3c; margin-bottom:15px;">{{ form.non_field_errors }}</div>
+    {% endif %}
+    {% for field in form %}
+        <div class="form-group">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}
+                <div style="color:#e74c3c; font-size:13px;">{{ field.errors }}</div>
+            {% endif %}
+        </div>
+    {% endfor %}
+    <button type="submit">Сохранить</button>
+    <p style="margin-top:15px; text-align:center;">
+        <a href="{% url 'profile' %}" style="color:#4A90E2;">Отмена</a>
+    </p>
+</form>
+{% endblock %}

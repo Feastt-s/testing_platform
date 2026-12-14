@@ -1,0 +1,400 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}TestPlatform{% endblock %}</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        {% verbatim %}
+        :root {
+            --bg: #0f1115;
+            --bg-2: #141821;
+            --card: #1a1e28;
+            --card-2: #202533;
+            --border: #2a2f3d;
+            --text: #eef1f7;
+            --muted: #8f97a8;
+            --accent: #a855f7;
+            --accent-2: #7c3aed;
+            --green: #34d399;
+            --red: #ff6b6b;
+            --yellow: #fbbf24;
+            --radius: 18px;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html { scroll-behavior: smooth; }
+        body {
+            background: var(--bg);
+            color: var(--text);
+            font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+            font-size: 15px;
+            line-height: 1.5;
+            min-height: 100vh;
+            -webkit-font-smoothing: antialiased;
+        }
+        a { color: var(--accent); text-decoration: none; }
+        a:hover { color: #c084fc; }
+        img { max-width: 100%; }
+
+        .app-shell { display: flex; min-height: 100vh; }
+
+        .sidebar {
+            width: 260px;
+            position: fixed;
+            inset: 0 auto 0 0;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            padding: 22px 16px 18px;
+            background: linear-gradient(180deg, #141821 0%, #0f1115 100%);
+            border-right: 1px solid var(--border);
+            z-index: 300;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 18px; }
+        .brand-mark {
+            width: 38px; height: 38px; border-radius: 12px;
+            background: linear-gradient(135deg, var(--accent), var(--accent-2));
+            display: grid; place-items: center;
+            font-weight: 800; color: #fff; font-size: 15px; letter-spacing: .5px;
+        }
+        .brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+        .brand-text b { font-size: 15px; letter-spacing: .5px; }
+        .brand-text b .red { color: var(--red); }
+        .brand-text span { font-size: 10px; letter-spacing: 2px; color: var(--muted); }
+
+        .side-nav { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+        .side-link {
+            display: flex; align-items: center; gap: 12px;
+            padding: 11px 12px; border-radius: 12px;
+            color: var(--muted); font-weight: 500; font-size: 14px;
+            border: 1px solid transparent; transition: .15s;
+        }
+        .side-link span { width: 20px; text-align: center; font-size: 17px; }
+        .side-link:hover { background: var(--card-2); color: var(--text); }
+        .side-link.active {
+            background: rgba(168, 85, 247, .16);
+            border-color: rgba(168, 85, 247, .4);
+            color: #e9d5ff;
+        }
+
+        .sidebar-user { margin-top: auto; padding-top: 14px; border-top: 1px solid var(--border); }
+        .user-chip { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+        .user-avatar {
+            width: 38px; height: 38px; border-radius: 50%;
+            background: linear-gradient(135deg, var(--accent), var(--accent-2));
+            display: grid; place-items: center; font-weight: 700; color: #fff;
+        }
+        .user-meta { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+        .user-meta b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .user-meta small { color: var(--muted); font-size: 11px; }
+        .logout-link { color: var(--muted); font-size: 13px; }
+        .logout-link:hover { color: var(--red); }
+
+        .content { flex: 1; margin-left: 260px; min-width: 0; display: flex; flex-direction: column; }
+
+        .topbar {
+            position: sticky; top: 0; z-index: 100;
+            display: flex; align-items: center; gap: 12px;
+            padding: 14px 28px;
+            background: rgba(15, 17, 21, .85);
+            backdrop-filter: blur(10px);
+            border-bottom: 1px solid var(--border);
+        }
+        .mobile-brand { display: none; font-weight: 800; letter-spacing: .5px; font-size: 16px; color: var(--text); }
+        .mobile-brand span { color: var(--red); }
+        .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+        .pill {
+            padding: 5px 12px; border-radius: 999px;
+            background: var(--card-2); border: 1px solid var(--border);
+            font-size: 12px; color: var(--muted);
+        }
+
+        .main { width: 100%; max-width: 1080px; margin: 0 auto; padding: 28px 28px 100px; }
+
+        h1 { font-size: 28px; font-weight: 750; letter-spacing: -.02em; margin-bottom: 6px; }
+        h2 { font-size: 20px; font-weight: 700; margin-bottom: 12px; }
+        h3 { font-size: 16px; font-weight: 650; margin-bottom: 10px; }
+        .muted { color: var(--muted); }
+        .small { font-size: 13px; }
+        .section-title { font-size: 18px; font-weight: 700; margin: 26px 0 12px; }
+        .page-head { margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+        .page-head h1 { margin: 0; }
+        .page-head .muted { margin: 0; }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: var(--radius);
+            padding: 20px;
+            margin-bottom: 16px;
+        }
+
+        .btn, .btn-primary, .btn-danger, .btn-ghost, .btn-blue, .btn-red {
+            display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+            padding: 11px 20px; border-radius: 12px;
+            font-weight: 600; font-size: 14px;
+            border: 1px solid transparent; cursor: pointer; transition: .15s; color: #fff;
+        }
+        .btn-primary, .btn-blue { background: linear-gradient(135deg, var(--accent), #7c3aed); }
+        .btn-danger, .btn-red { background: linear-gradient(135deg, var(--red), #e05555); }
+        .btn-ghost { background: transparent; border-color: var(--border); color: var(--text); }
+        .btn-primary:hover, .btn-blue:hover { filter: brightness(1.08); color: #fff; }
+        .btn-danger:hover, .btn-red:hover { filter: brightness(1.08); color: #fff; }
+        .btn-ghost:hover { background: var(--card-2); color: var(--text); }
+        .btn-block { width: 100%; padding: 14px; font-size: 15px; }
+
+        .home-hero {
+            display: grid; grid-template-columns: 1fr 260px; align-items: center; gap: 24px;
+            padding: 32px; border-radius: 24px;
+            background:
+                radial-gradient(900px 300px at 100% 0%, rgba(168, 85, 247, .24), transparent 60%),
+                linear-gradient(135deg, #1b2130, #151821);
+            border: 1px solid var(--border); margin-bottom: 20px;
+        }
+        .home-hero .mascot { width: 100%; max-width: 240px; justify-self: center; filter: drop-shadow(0 12px 30px rgba(0, 0, 0, .35)); }
+        .home-hero h1 { font-size: 32px; }
+        .home-hero .muted { margin: 8px 0 18px; max-width: 520px; }
+        .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+        .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+        .tile {
+            display: flex; align-items: center; gap: 12px; padding: 16px;
+            border-radius: 14px; background: var(--card); border: 1px solid var(--border);
+            color: var(--text); font-weight: 500; transition: .15s;
+        }
+        .tile:hover { background: var(--card-2); color: var(--text); transform: translateY(-2px); border-color: rgba(168, 85, 247, .4); }
+        .tile-icon { font-size: 20px; }
+
+        .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+        .step { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px; }
+        .step span {
+            width: 30px; height: 30px; border-radius: 50%;
+            display: grid; place-items: center;
+            background: rgba(91, 140, 255, .16); color: var(--accent);
+            font-weight: 700; margin-bottom: 10px;
+        }
+
+        .test-group { margin-bottom: 22px; }
+        .group-title { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 10px; font-weight: 600; }
+        .test-row {
+            display: flex; align-items: center; gap: 12px;
+            padding: 14px 16px; border-radius: 14px;
+            background: var(--card); border: 1px solid var(--border);
+            margin-bottom: 8px; transition: .15s;
+        }
+        .test-row:hover { border-color: rgba(168, 85, 247, .4); }
+        .test-main { flex: 1; display: flex; flex-direction: column; gap: 3px; color: var(--text); min-width: 0; }
+        .test-title { font-weight: 600; }
+        .test-meta { color: var(--muted); font-size: 13px; }
+        .fav-btn {
+            width: 40px; height: 40px; border-radius: 10px;
+            border: 1px solid var(--border); background: transparent;
+            color: var(--muted); font-size: 19px; cursor: pointer;
+        }
+        .fav-btn:hover { color: var(--yellow); border-color: var(--yellow); }
+        .fav-btn.active { color: var(--yellow); border-color: rgba(251, 191, 36, .5); }
+
+        .q-text { font-weight: 600; margin-bottom: 10px; line-height: 1.45; }
+        .hint { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+        .option {
+            display: flex; align-items: flex-start; gap: 10px;
+            padding: 11px 12px; border-radius: 10px; cursor: pointer; border: 1px solid transparent;
+        }
+        .option:hover { background: var(--card-2); }
+        .option input { margin-top: 3px; accent-color: var(--accent); }
+
+        .timer { color: var(--accent); font-weight: 600; margin-bottom: 12px; }
+        .result-hero { text-align: center; }
+        .result-score { font-size: 60px; font-weight: 800; color: var(--accent); line-height: 1.05; margin: 6px 0; }
+        .review-card { border-left: 4px solid var(--border); }
+        .review-card.ok { border-left-color: var(--green); }
+        .review-card.bad { border-left-color: var(--red); }
+        .text-ok { color: var(--green); font-weight: 600; }
+        .text-bad { color: var(--red); font-weight: 600; }
+        .theory { margin-top: 12px; padding: 16px; background: var(--bg-2); border: 1px solid var(--border); border-radius: 14px; }
+        .theory-title { color: var(--accent); font-weight: 600; margin-bottom: 8px; }
+        .theory-text { color: #d5d9e4; white-space: pre-line; line-height: 1.6; }
+
+        .table-wrap { overflow-x: auto; padding: 4px; }
+        .table-clean { width: 100%; border-collapse: collapse; }
+        .table-clean th, .table-clean td { text-align: left; padding: 12px; border-bottom: 1px solid var(--border); }
+        .table-clean th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .05em; }
+        .table-clean tr:last-child td { border-bottom: none; }
+        .table-clean .place { color: var(--muted); width: 48px; }
+
+        .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+        .badge.ok { background: rgba(52, 211, 153, .15); color: var(--green); }
+        .badge.bad { background: rgba(255, 107, 107, .15); color: var(--red); }
+
+        .actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 10px; }
+        .inline { display: inline; margin: 0; }
+        .link { color: var(--accent); font-weight: 500; background: none; border: none; cursor: pointer; font-size: 14px; padding: 0; }
+        .link.danger { color: var(--red); }
+        .link:hover { text-decoration: underline; }
+
+        .form-card { max-width: 760px; }
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 13px; }
+        .form-card input[type=text], .form-card input[type=email], .form-card input[type=password],
+        .form-card input[type=number], .form-card textarea, .form-card select,
+        .auth-form input, .auth-form select {
+            width: 100%; padding: 11px 13px;
+            background: var(--bg); border: 1px solid var(--border);
+            border-radius: 10px; color: var(--text); font: inherit;
+        }
+        .form-card input:focus, .form-card textarea:focus, .form-card select:focus,
+        .auth-form input:focus { outline: none; border-color: var(--accent); }
+        .form-card input[type=checkbox] { width: auto; accent-color: var(--accent); }
+        .error { color: var(--red); font-size: 13px; margin-top: 5px; }
+
+        .auth-form { max-width: 440px; margin: 24px auto; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 28px; }
+        .auth-form button { width: 100%; padding: 12px; border: none; border-radius: 10px; background: var(--accent); color: #fff; font-weight: 600; cursor: pointer; margin-top: 4px; }
+
+        .stats-row { display: flex; gap: 10px; margin-top: 16px; }
+        .stat-item { flex: 1; background: var(--bg-2); border: 1px solid var(--border); border-radius: 14px; padding: 14px; text-align: center; }
+        .stat-value { font-size: 22px; font-weight: 750; }
+        .stat-label { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+        .profile-hero { text-align: center; }
+        .avatar { width: 104px; height: 104px; border-radius: 50%; object-fit: cover; margin-bottom: 12px; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+        .chart-card canvas { max-height: 230px; }
+
+        .messages { margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
+        .message { padding: 12px 16px; border-radius: 12px; font-size: 14px; border: 1px solid var(--border); background: var(--card); }
+        .message.success { border-color: rgba(52, 211, 153, .4); color: var(--green); }
+        .message.error { border-color: rgba(255, 107, 107, .4); color: var(--red); }
+
+        .data-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-top: 8px; }
+        .data-grid > div { display: flex; flex-direction: column; gap: 4px; }
+        .data-grid b { font-size: 15px; }
+
+        .test-group-card { padding: 18px; }
+        .test-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .test-group-title { display: flex; flex-direction: column; gap: 2px; }
+        .test-group-title .test-title { font-size: 16px; font-weight: 650; }
+        .test-group-stats { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .score-pill {
+            padding: 5px 12px; border-radius: 999px;
+            background: rgba(168, 85, 247, .16); color: #d8b4fe;
+            font-weight: 600; font-size: 13px;
+        }
+        .attempt-list { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+        .attempt-item {
+            display: flex; align-items: center; gap: 10px;
+            padding: 8px 12px; border-radius: 10px;
+            background: var(--bg-2); border: 1px solid var(--border);
+        }
+        .attempt-item .attempt-score { margin-left: auto; font-weight: 700; color: var(--accent); }
+
+        .bottom-nav { display: none; }
+
+        @media (max-width: 980px) {
+            .sidebar { display: none; }
+            .content { margin-left: 0; }
+            .main { padding: 20px 16px 96px; }
+            .topbar { padding: 12px 16px; }
+            .mobile-brand { display: flex; gap: 4px; }
+            .home-hero { grid-template-columns: 1fr; text-align: center; }
+            .home-hero .mascot { order: -1; max-width: 170px; }
+            .tiles { grid-template-columns: repeat(2, 1fr); }
+            .steps { grid-template-columns: 1fr; }
+            .grid-2 { grid-template-columns: 1fr; }
+            .stats-row { flex-wrap: wrap; }
+            .stat-item { flex: 1 1 40%; }
+            .bottom-nav {
+                display: flex; position: fixed; bottom: 0; left: 0; right: 0;
+                justify-content: space-around;
+                padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+                background: rgba(20, 24, 33, .96);
+                border-top: 1px solid var(--border);
+                backdrop-filter: blur(10px);
+                z-index: 300;
+            }
+            .nav-item { display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); font-size: 11px; }
+            .nav-item span { font-size: 19px; }
+            .nav-item.active { color: var(--accent); }
+        }
+
+        @media (max-width: 560px) {
+            h1 { font-size: 24px; }
+            .home-hero h1 { font-size: 26px; }
+            .test-row { flex-wrap: wrap; }
+        }
+        {% endverbatim %}
+    </style>
+</head>
+<body>
+<div class="app-shell">
+    <aside class="sidebar">
+        <a href="{% url 'home' %}" class="brand">
+            <span class="brand-mark">TP</span>
+            <span class="brand-text">
+                <b>TEST<span class="red">PLATFORM</span></b>
+                <span>ОБУЧЕНИЕ И ТЕСТЫ</span>
+            </span>
+        </a>
+        <nav class="side-nav">
+            <a href="{% url 'home' %}" class="side-link {% if request.resolver_match.url_name == 'home' %}active{% endif %}"><span>🏠</span>Главная</a>
+            <a href="{% url 'test_list' %}" class="side-link {% if request.resolver_match.url_name == 'test_list' or request.resolver_match.url_name == 'start_test' or request.resolver_match.url_name == 'test_result' %}active{% endif %}"><span>📘</span>Все тесты</a>
+            <a href="{% url 'favorites' %}" class="side-link {% if request.resolver_match.url_name == 'favorites' %}active{% endif %}"><span>⭐</span>Избранное</a>
+            <a href="{% url 'mistakes' %}" class="side-link {% if request.resolver_match.url_name == 'mistakes' or request.resolver_match.url_name == 'practice' %}active{% endif %}"><span>⚠️</span>Ошибки</a>
+            <a href="{% url 'rating' %}" class="side-link {% if request.resolver_match.url_name == 'rating' %}active{% endif %}"><span>🏆</span>Рейтинг</a>
+            <a href="{% url 'profile' %}" class="side-link {% if request.resolver_match.url_name == 'profile' or request.resolver_match.url_name == 'edit_profile' %}active{% endif %}"><span>👤</span>Профиль</a>
+            {% if is_manager %}
+            <a href="{% url 'manage_tests' %}" class="side-link"><span>🛠️</span>Управление</a>
+            <a href="{% url 'teacher_dashboard' %}" class="side-link"><span>🎓</span>Кабинет преподавателя</a>
+            {% endif %}
+        </nav>
+        <div class="sidebar-user">
+            {% if user.is_authenticated %}
+                <div class="user-chip">
+                    <span class="user-avatar">{{ user.username|first|upper }}</span>
+                    <span class="user-meta">
+                        <b>{{ user.profile.full_name|default:user.username }}</b>
+                        <small>{% if is_admin %}Администратор{% elif is_teacher %}Преподаватель{% else %}Студент{% endif %}</small>
+                    </span>
+                </div>
+                <a href="{% url 'logout' %}" class="logout-link">Выйти</a>
+            {% else %}
+                <a href="{% url 'login' %}" class="btn btn-primary btn-block">Войти</a>
+            {% endif %}
+        </div>
+    </aside>
+
+    <div class="content">
+        <header class="topbar">
+            <a href="{% url 'home' %}" class="mobile-brand">TEST<span>PLATFORM</span></a>
+            <div class="topbar-actions">
+                {% if user.is_authenticated %}
+                    <span class="pill">{% if is_admin %}Администратор{% elif is_teacher %}Преподаватель{% else %}Студент{% endif %}</span>
+                {% else %}
+                    <a href="{% url 'login' %}" class="btn-ghost">Войти</a>
+                {% endif %}
+            </div>
+        </header>
+
+        <main class="main">
+            {% if messages %}
+                <div class="messages">
+                    {% for message in messages %}
+                        <div class="message {{ message.tags }}">{{ message }}</div>
+                    {% endfor %}
+                </div>
+            {% endif %}
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+</div>
+
+<nav class="bottom-nav">
+    <a href="{% url 'home' %}" class="nav-item {% if request.resolver_match.url_name == 'home' %}active{% endif %}"><span>🏠</span><small>Главная</small></a>
+    <a href="{% url 'test_list' %}" class="nav-item {% if request.resolver_match.url_name == 'test_list' %}active{% endif %}"><span>📘</span><small>Тесты</small></a>
+    <a href="{% url 'rating' %}" class="nav-item {% if request.resolver_match.url_name == 'rating' %}active{% endif %}"><span>🏆</span><small>Рейтинг</small></a>
+    <a href="{% url 'mistakes' %}" class="nav-item {% if request.resolver_match.url_name == 'mistakes' %}active{% endif %}"><span>⚠️</span><small>Ошибки</small></a>
+    <a href="{% url 'profile' %}" class="nav-item {% if request.resolver_match.url_name == 'profile' %}active{% endif %}"><span>👤</span><small>Профиль</small></a>
+</nav>
+</body>
+</html>

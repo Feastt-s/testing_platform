@@ -1,0 +1,109 @@
+{% extends 'base.html' %}
+
+{% block title %}Регистрация{% endblock %}
+
+{% block content %}
+<form method="post" class="auth-form">
+    {% csrf_token %}
+
+    <h2 style="margin-bottom: 20px;">Регистрация</h2>
+
+    {# Показываем общие ошибки формы (например, «пароли не совпадают») #}
+    {% if form.non_field_errors %}
+        <div style="color:#e74c3c; margin-bottom:15px;">
+            {{ form.non_field_errors }}
+        </div>
+    {% endif %}
+
+    {# Поле: Имя пользователя #}
+    <div class="form-group">
+        <label for="{{ form.username.id_for_label }}">Имя пользователя</label>
+        {{ form.username }}
+        {% if form.username.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.username.errors }}</div>
+        {% endif %}
+    </div>
+
+    {# Поле: Email #}
+    <div class="form-group">
+        <label for="{{ form.email.id_for_label }}">Email</label>
+        {{ form.email }}
+        {% if form.email.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.email.errors }}</div>
+        {% endif %}
+    </div>
+
+    {# Поле: Фамилия #}
+    <div class="form-group">
+        <label for="{{ form.last_name.id_for_label }}">Фамилия</label>
+        {{ form.last_name }}
+        {% if form.last_name.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.last_name.errors }}</div>
+        {% endif %}
+    </div>
+
+    {# Поле: Имя #}
+    <div class="form-group">
+        <label for="{{ form.first_name.id_for_label }}">Имя</label>
+        {{ form.first_name }}
+        {% if form.first_name.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.first_name.errors }}</div>
+        {% endif %}
+    </div>
+
+    {# Поле: Отчество #}
+    <div class="form-group">
+        <label for="{{ form.middle_name.id_for_label }}">Отчество</label>
+        {{ form.middle_name }}
+        {% if form.middle_name.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.middle_name.errors }}</div>
+        {% endif %}
+    </div>
+
+    {# Поле: Группа #}
+    <div class="form-group">
+        <label for="{{ form.group.id_for_label }}">Группа</label>
+        {{ form.group }}
+        {% if form.group.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.group.errors }}</div>
+        {% endif %}
+    </div>
+
+    {# Поле: Институт #}
+    <div class="form-group">
+        <label for="{{ form.institute.id_for_label }}">Институт</label>
+        {{ form.institute }}
+        {% if form.institute.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.institute.errors }}</div>
+        {% endif %}
+    </div>
+
+    {# Поле: Пароль #}
+    <div class="form-group">
+        <label for="{{ form.password1.id_for_label }}">Пароль</label>
+        {{ form.password1 }}
+        {% if form.password1.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.password1.errors }}</div>
+        {% endif %}
+        <small style="color:#888; font-size:12px;">
+            Минимум 8 символов, не только цифры.
+        </small>
+    </div>
+
+    {# Поле: Повтор пароля #}
+    <div class="form-group">
+        <label for="{{ form.password2.id_for_label }}">Повторите пароль</label>
+        {{ form.password2 }}
+        {% if form.password2.errors %}
+            <div style="color:#e74c3c; font-size:13px;">{{ form.password2.errors }}</div>
+        {% endif %}
+    </div>
+
+    <button type="submit">Зарегистрироваться</button>
+
+    <p style="margin-top:15px; text-align:center;">
+        Уже есть аккаунт?
+        <a href="{% url 'login' %}" style="color:#a855f7;">Войти</a>
+    </p>
+</form>
+{% endblock %}

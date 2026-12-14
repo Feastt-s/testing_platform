@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Кабинет преподавателя{% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>Кабинет преподавателя</h1>
+    <div class="hero-actions">
+        <a href="{% url 'export_csv' %}" class="btn-blue">Экспорт CSV</a>
+        <a href="{% url 'manage_tests' %}" class="btn-ghost">Управление тестами</a>
+    </div>
+</div>
+
+<div class="card table-wrap">
+    <table class="table-clean">
+        <thead>
+            <tr><th>Студент</th><th>Группа</th><th>Тест</th><th>Лучший балл</th><th>Попыток</th><th>Статус</th></tr>
+        </thead>
+        <tbody>
+        {% for row in rows %}
+            <tr>
+                <td>{{ row.student.profile.full_name|default:row.student.username }}</td>
+                <td>{{ row.student.profile.group|default:"—" }}</td>
+                <td>{{ row.test.title }}</td>
+                <td>{{ row.best.score }} / {{ row.total_weight }}</td>
+                <td>{{ row.attempts_count }}</td>
+                <td>{% if row.passed %}<span class="badge ok">прошёл</span>{% else %}<span class="badge bad">не прошёл</span>{% endif %}</td>
+            </tr>
+        {% empty %}
+            <tr><td colspan="6" class="muted">Пока нет попыток студентов.</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

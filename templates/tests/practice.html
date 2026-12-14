@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% block title %}Тренировка{% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>Тренировка по ошибкам</h1>
+    <p class="muted">Ответьте на вопросы, в которых ошибались. Баллы за тренировку не начисляются. Правильно отвеченные вопросы исчезнут из «Моих ошибок».</p>
+</div>
+
+{% if done %}
+    <div class="card result-hero">
+        <h2>Результат</h2>
+        <div class="result-score">{{ correct_count }}<span class="muted"> / {{ total }}</span></div>
+        <a href="{% url 'mistakes' %}" class="btn-blue">К списку ошибок</a>
+    </div>
+    {% for r in results %}
+        <div class="card review-card {% if r.is_correct %}ok{% else %}bad{% endif %}">
+            <p class="q-text"><b>{{ r.question.text }}</b></p>
+            <p>Ваш ответ:
+                <span class="{% if r.is_correct %}text-ok{% else %}text-bad{% endif %}">
+                    {% for o in r.selected %}{{ o.text }}{% if not forloop.last %}, {% endif %}{% empty %}нет ответа{% endfor %}
+                </span>
+            </p>
+            {% if not r.is_correct %}
+                <p>Правильный ответ:
+                    <span class="text-ok">{% for o in r.correct_options %}{{ o.text }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                </p>
+                <div class="theory">
+                    <p class="theory-title">📖 Теория</p>
+                    <div class="theory-text">{{ r.question.explanation }}</div>
+                    {% if r.question.source %}<p class="muted small">Источник: {{ r.question.source }}</p>{% endif %}
+                </div>
+            {% endif %}
+        </div>
+    {% endfor %}
+{% else %}
+    <form method="post">
+        {% csrf_token %}
+        {% for item in question_data %}
+            <div class="card question-card">
+                <p class="q-text"><b>{{ forloop.counter }}. {{ item.question.text }}</b></p>
+                {% if item.multiple %}<p class="hint">Можно выбрать несколько вариантов</p>{% endif %}
+                {% for option in item.options %}
+                    <label class="option">
+                        {% if item.multiple %}
+                            <input type="checkbox" name="q{{ item.question.id }}" value="{{ option.id }}">
+                        {% else %}
+                            <input type="radio" name="q{{ item.question.id }}" value="{{ option.id }}">
+                        {% endif %}
+                        <span>{{ option.text }}</span>
+                    </label>
+                {% endfor %}
+            </div>
+        {% endfor %}
+        <button type="submit" class="btn-blue btn-block">Проверить</button>
+    </form>
+{% endif %}
+{% endblock %}

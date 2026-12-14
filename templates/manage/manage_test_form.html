@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ title }}</h1></div>
+
+<form method="post" class="card form-card">
+    {% csrf_token %}
+    {% for field in form %}
+        <div class="form-group">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+        </div>
+    {% endfor %}
+    <div class="hero-actions">
+        <button type="submit" class="btn-blue">Сохранить</button>
+        <a href="{% url 'manage_tests' %}" class="btn-ghost">Отмена</a>
+    </div>
+</form>
+{% endblock %}

@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+{% block title %}Профиль{% endblock %}
+{% block content %}
+<div class="card profile-hero">
+    {% if profile.avatar %}<img src="{{ profile.avatar.url }}" alt="Аватар" class="avatar">{% endif %}
+    <h1>{{ profile.full_name|default:profile_user.username }}</h1>
+    <p class="muted">@{{ profile_user.username }}</p>
+    <div class="stats-row">
+        <div class="stat-item"><div class="stat-value">{{ total_score }}</div><div class="stat-label">Баллы</div></div>
+        <div class="stat-item"><div class="stat-value">{{ passed_count }}</div><div class="stat-label">Тестов</div></div>
+        <div class="stat-item"><div class="stat-value">{{ avg_score }}</div><div class="stat-label">Ср. балл</div></div>
+        <div class="stat-item"><div class="stat-value">{{ rank }}</div><div class="stat-label">Место</div></div>
+    </div>
+</div>
+
+<div class="grid-2">
+    <div class="card chart-card"><h3>Прогресс по попыткам</h3><canvas id="progressChart" height="160"></canvas></div>
+    <div class="card chart-card"><h3>По дисциплинам</h3><canvas id="discChart" height="160"></canvas></div>
+</div>
+
+<div class="card">
+    <h3>Данные пользователя</h3>
+    <div class="data-grid">
+        <div><span class="muted small">Фамилия</span><b>{{ profile.last_name|default:"—" }}</b></div>
+        <div><span class="muted small">Имя</span><b>{{ profile.first_name|default:"—" }}</b></div>
+        <div><span class="muted small">Отчество</span><b>{{ profile.middle_name|default:"—" }}</b></div>
+        <div><span class="muted small">Группа</span><b>{{ profile.group|default:"—" }}</b></div>
+        <div><span class="muted small">Институт</span><b>{{ profile.institute|default:"—" }}</b></div>
+    </div>
+</div>
+
+<h2 class="section-title">Пройденные тесты</h2>
+{% for g in test_groups %}
+    <div class="card test-group-card">
+        <div class="test-group-head">
+            <div class="test-group-title">
+                <span class="test-title">{{ g.test.title }}</span>
+                <span class="muted small">{{ g.test.discipline.name }}</span>
+            </div>
+            <div class="test-group-stats">
+                <span class="score-pill">Лучший: {{ g.best.score }} / {{ g.total_weight }}</span>
+                <span class="muted small">Попыток: {{ g.count }}</span>
+            </div>
+        </div>
+        <div class="attempt-list">
+            {% for a in g.attempts %}
+                <div class="attempt-item">
+                    <span class="muted small">{{ a.finished_at|date:"d.m.Y H:i" }}</span>
+                    <span class="attempt-score">{{ a.score }}</span>
+                    {% if a.id == g.best.id %}<span class="badge ok">лучшая</span>{% endif %}
+                </div>
+            {% endfor %}
+        </div>
+    </div>
+{% empty %}
+    <p class="muted">Пока нет попыток.</p>
+{% endfor %}
+
+<div class="hero-actions">
+    {% if is_own %}
+        <a href="{% url 'edit_profile' %}" class="btn-blue">Редактировать</a>
+        <a href="{% url 'logout' %}" class="btn-red">Выйти</a>
+    {% else %}
+        <a href="{% url 'rating' %}" class="btn-blue">Назад к рейтингу</a>
+    {% endif %}
+</div>
+
+{{ chart_labels|json_script:"chart-labels" }}
+{{ chart_scores|json_script:"chart-scores" }}
+{{ disc_labels|json_script:"disc-labels" }}
+{{ disc_correct|json_script:"disc-correct" }}
+{{ disc_incorrect|json_script:"disc-incorrect" }}
+<script>
+if (typeof Chart !== 'undefined') {
+const chartLabels = JSON.parse(document.getElementById('chart-labels').textContent);
+const chartScores = JSON.parse(document.getElementById('chart-scores').textContent);
+new Chart(document.getElementById('progressChart'), {
+    type: 'line',
+    data: {
+        labels: chartLabels,
+        datasets: [{
+            label: 'Баллы',
+            data: chartScores,
+            borderColor: '#a855f7',
+            backgroundColor: 'rgba(168,85,247,.18)',
+            tension: .35,
+            fill: true,
+            pointRadius: 3
+        }]
+    },
+    options: {
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true, ticks: { color: '#aaa' } }, x: { ticks: { color: '#aaa' } } }
+    }
+});
+
+const discLabels = JSON.parse(document.getElementById('disc-labels').textContent);
+const discCorrect = JSON.parse(document.getElementById('disc-correct').textContent);
+const discIncorrect = JSON.parse(document.getElementById('disc-incorrect').textContent);
+new Chart(document.getElementById('discChart'), {
+    type: 'bar',
+    data: {
+        labels: discLabels,
+        datasets: [
+            { label: 'Верно', data: discCorrect, backgroundColor: '#2ecc71' },
+            { label: 'Неверно', data: discIncorrect, backgroundColor: '#e74c3c' }
+        ]
+    },
+    options: {
+        plugins: { legend: { labels: { color: '#aaa' } } },
+        scales: {
+            x: { stacked: true, ticks: { color: '#aaa' } },
+            y: { stacked: true, beginAtZero: true, ticks: { color: '#aaa' } }
+        }
+    }
+});
+}
+</script>
+{% endblock %}

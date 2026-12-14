@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}Избранное{% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>Избранное</h1>
+    <p class="muted">Тесты, которые вы сохранили.</p>
+</div>
+
+{% for fav in favorites %}
+    <div class="test-row">
+        <a href="{% url 'start_test' fav.test.id %}" class="test-main">
+            <span class="test-title">{{ fav.test.title }}</span>
+            <span class="test-meta">{{ fav.test.discipline.name }} · {{ fav.test.time_limit }} мин</span>
+        </a>
+        <form method="post" action="{% url 'toggle_favorite' fav.test.id %}" class="fav-form">
+            {% csrf_token %}
+            <input type="hidden" name="next" value="{% url 'favorites' %}">
+            <button type="submit" class="fav-btn active" title="Убрать из избранного">★</button>
+        </form>
+    </div>
+{% empty %}
+    <div class="card">
+        <p>Пока ничего не добавлено. Нажмите ☆ у теста в разделе «Все тесты».</p>
+        <a href="{% url 'test_list' %}" class="btn-blue">К тестам</a>
+    </div>
+{% endfor %}
+{% endblock %}

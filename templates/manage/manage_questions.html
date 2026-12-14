@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block title %}Вопросы — {{ test.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>{{ test.title }}</h1>
+    <a href="{% url 'manage_question_new' test.id %}" class="btn-blue">+ Новый вопрос</a>
+</div>
+
+{% for q in questions %}
+    <div class="card">
+        <p><b>{{ forloop.counter }}. {{ q.text }}</b></p>
+        <p class="muted small">Вес: {{ q.weight }} · вариантов: {{ q.options.count }}{% if q.multiple %} · несколько правильных{% endif %}</p>
+        <div class="actions">
+            <a href="{% url 'manage_question_edit' q.id %}" class="link">Изменить</a>
+            <form method="post" action="{% url 'manage_question_delete' q.id %}" class="inline" onsubmit="return confirm('Удалить вопрос?');">
+                {% csrf_token %}
+                <button type="submit" class="link danger">Удалить</button>
+            </form>
+        </div>
+    </div>
+{% empty %}
+    <div class="card"><p class="muted">Вопросов пока нет.</p></div>
+{% endfor %}
+
+<a href="{% url 'manage_tests' %}" class="link">← К списку тестов</a>
+{% endblock %}

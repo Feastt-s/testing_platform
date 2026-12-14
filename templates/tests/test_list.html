@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Все тесты{% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>Все тесты</h1>
+    <p class="muted">Выбери тест и проверь знания. Нажми ☆, чтобы добавить в избранное.</p>
+</div>
+
+{% for discipline in disciplines %}
+    <div class="test-group">
+        <h2 class="group-title">{{ discipline.name }}</h2>
+        {% for test in discipline.tests.all %}
+            <div class="test-row">
+                <a href="{% url 'start_test' test.id %}" class="test-main">
+                    <span class="test-title">{{ test.title }}</span>
+                    <span class="test-meta">{{ test.time_limit }} мин · {{ test.questions.count }} вопр.</span>
+                </a>
+                <form method="post" action="{% url 'toggle_favorite' test.id %}" class="fav-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="next" value="{% url 'test_list' %}">
+                    <button type="submit" class="fav-btn {% if test.id in favorites %}active{% endif %}" title="В избранное">
+                        {% if test.id in favorites %}★{% else %}☆{% endif %}
+                    </button>
+                </form>
+            </div>
+        {% empty %}
+            <p class="muted">В этой дисциплине пока нет тестов.</p>
+        {% endfor %}
+    </div>
+{% empty %}
+    <div class="card"><p>Тесты пока не добавлены. Загляните позже.</p></div>
+{% endfor %}
+{% endblock %}

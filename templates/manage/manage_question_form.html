@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% block title %}Вопрос{% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>{% if question.pk %}Редактировать вопрос{% else %}Новый вопрос{% endif %}</h1>
+    <p class="muted">{{ test.title }}</p>
+</div>
+
+<form method="post" class="card form-card">
+    {% csrf_token %}
+    {% for field in form %}
+        <div class="form-group">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
+        </div>
+    {% endfor %}
+
+    <h3>Варианты ответов</h3>
+    <p class="muted small">Отметьте один или несколько правильных вариантов (для мультивыбора — поле «Несколько правильных ответов»).</p>
+    {{ formset.management_form }}
+    <table class="table-clean">
+        <thead><tr><th>Текст варианта</th><th>Верный</th><th>Удалить</th></tr></thead>
+        <tbody>
+        {% for f in formset %}
+            <tr>
+                <td>
+                    {% for hidden in f.hidden_fields %}{{ hidden }}{% endfor %}
+                    {{ f.text }}
+                    {% if f.text.errors %}<div class="error">{{ f.text.errors }}</div>{% endif %}
+                </td>
+                <td>{{ f.is_correct }}</td>
+                <td>{% if f.DELETE %}{{ f.DELETE }}{% endif %}</td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="hero-actions">
+        <button type="submit" class="btn-blue">Сохранить</button>
+        <a href="{% url 'manage_questions' test.id %}" class="btn-ghost">Отмена</a>
+    </div>
+</form>
+{% endblock %}

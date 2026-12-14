@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}Очистка статистики{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Очистка статистики</h1></div>
+
+<div class="card" style="border-color: rgba(255, 107, 107, .45); max-width: 680px;">
+    <p><b>Будут удалены:</b></p>
+    <ul style="margin: 12px 0 16px 22px; color: var(--muted); line-height: 1.9;">
+        <li>Попытки: <b style="color: var(--text);">{{ attempts_count }}</b></li>
+        <li>Сохранённые ответы: <b style="color: var(--text);">{{ responses_count }}</b></li>
+        <li>Баллы с ненулевым значением: <b style="color: var(--text);">{{ profiles_count }}</b> (будут сброшены в 0)</li>
+    </ul>
+    <p class="muted small">Пользователи, тесты, вопросы и избранное останутся без изменений. Действие необратимо.</p>
+    <form method="post" style="display: flex; gap: 10px; margin-top: 18px; flex-wrap: wrap;">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger">Да, очистить статистику</button>
+        <a href="{% url 'manage_tests' %}" class="btn-ghost">Отмена</a>
+    </form>
+</div>
+{% endblock %}

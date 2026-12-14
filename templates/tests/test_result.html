@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}Результат{% endblock %}
+{% block content %}
+<div class="card result-hero">
+    <h1>Результат теста</h1>
+    <p class="muted">{{ attempt.test.title }}</p>
+    <div class="result-score">{{ attempt.score }}<span class="muted"> / {{ total_weight }}</span></div>
+    <p>Правильных ответов: <b>{{ correct_count }}</b> из <b>{{ question_count }}</b></p>
+    <div class="hero-actions">
+        <a href="{% url 'start_test' attempt.test.id %}" class="btn-blue">Пройти ещё раз</a>
+        <a href="{% url 'home' %}" class="btn-red">На главную</a>
+    </div>
+</div>
+
+<h2 class="section-title">Разбор ответов</h2>
+{% for r in responses %}
+    <div class="card review-card {% if r.is_correct %}ok{% else %}bad{% endif %}">
+        <p class="q-text"><b>{{ forloop.counter }}. {{ r.question.text }}</b></p>
+        <p>Ваш ответ:
+            {% with sel=r.selected_options.all %}
+                {% if sel %}
+                    <span class="{% if r.is_correct %}text-ok{% else %}text-bad{% endif %}">{% for o in sel %}{{ o.text }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>
+                {% elif r.selected_option %}
+                    <span class="{% if r.is_correct %}text-ok{% else %}text-bad{% endif %}">{{ r.selected_option.text }}</span>
+                {% else %}
+                    <span class="text-bad">нет ответа</span>
+                {% endif %}
+            {% endwith %}
+        </p>
+        {% if not r.is_correct %}
+            <p>Правильный ответ:
+                <span class="text-ok">{% for o in r.question.options.all %}{% if o.is_correct %}{{ o.text }}{% if not forloop.last %}, {% endif %}{% endif %}{% endfor %}</span>
+            </p>
+            <div class="theory">
+                <p class="theory-title">📖 Теория, которая поможет ответить правильно</p>
+                <div class="theory-text">{{ r.question.explanation }}</div>
+                {% if r.question.source %}<p class="muted small">Источник: {{ r.question.source }}</p>{% endif %}
+            </div>
+        {% endif %}
+    </div>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}{{ test.title }}{% endblock %}
+{% block content %}
+<div class="page-head">
+    <h1>{{ test.title }}</h1>
+    <p class="muted">{{ test.discipline.name }}{% if test.time_limit %} · {{ test.time_limit }} мин{% endif %}</p>
+</div>
+<p id="timer" class="timer"></p>
+
+<form method="post" id="test-form">
+    {% csrf_token %}
+    {% for item in question_data %}
+        <div class="card question-card">
+            <p class="q-text"><b>{{ forloop.counter }}. {{ item.question.text }}</b></p>
+            {% if item.multiple %}<p class="hint">Можно выбрать несколько вариантов</p>{% endif %}
+            {% for option in item.options %}
+                <label class="option">
+                    {% if item.multiple %}
+                        <input type="checkbox" name="q{{ item.question.id }}" value="{{ option.id }}">
+                    {% else %}
+                        <input type="radio" name="q{{ item.question.id }}" value="{{ option.id }}">
+                    {% endif %}
+                    <span>{{ option.text }}</span>
+                </label>
+            {% endfor %}
+        </div>
+    {% empty %}
+        <div class="card"><p>В этом тесте пока нет вопросов.</p></div>
+    {% endfor %}
+    <button type="submit" class="btn-blue btn-block">Завершить тест</button>
+</form>
+
+<script>
+const totalSeconds = {{ test.time_limit|default:0 }} * 60;
+const el = document.getElementById('timer');
+if (totalSeconds > 0) {
+    let seconds = totalSeconds;
+    const t = setInterval(() => {
+        if (seconds <= 0) {
+            clearInterval(t);
+            document.getElementById('test-form').submit();
+        }
+        const m = Math.floor(seconds / 60);
+        const s = String(seconds % 60).padStart(2, '0');
+        el.textContent = `Осталось: ${m}:${s}`;
+        seconds--;
+    }, 1000);
+}
+</script>
+{% endblock %}
