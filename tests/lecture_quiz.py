@@ -92,24 +92,35 @@ def _fragments(files):
     return fragments
 
 
-def _readable_excerpt(original, repaired):
-    if (repaired and SPACED_LETTERS.search(original)
-            and not SPACED_LETTERS.search(repaired)
-            and ''.join(repaired.split()) == ''.join(original.split())):
-        return ' '.join(repaired.split())
-    return original
+def _readable_excerpt(original, repairs):
+    if not isinstance(repairs, list) or not all(isinstance(item, str) for item in repairs):
+        return original
+    candidates = []
+    for item in repairs:
+        clean = ' '.join(item.split())
+        letters = clean.replace(' ', '')
+        if len(letters) >= 4 and not SPACED_LETTERS.search(clean):
+            pattern = r'(?<!\w)' + ' '.join(map(re.escape, letters)) + r'(?!\w)'
+            candidates.append((len(letters), pattern, clean))
+
+    def restore(match):
+        text = match[0]
+        for _, pattern, clean in sorted(candidates, reverse=True):
+            text = re.sub(pattern, lambda _: clean, text)
+        return text
+
+    return SPACED_LETTERS.sub(restore, original)
 
 
 def _complete(messages, count, first_fragment, last_fragment):
     item = {
         'type': 'object', 'additionalProperties': False,
-        'required': ['text', 'options', 'correct', 'explanation', 'fragment', 'readable_excerpt'],
+        'required': ['text', 'options', 'correct', 'explanation', 'fragment'],
         'properties': {
             'text': {'type': 'string'},
             'options': {'type': 'array', 'minItems': 4, 'maxItems': 4, 'items': {'type': 'string'}},
             'correct': {'type': 'integer', 'minimum': 0, 'maximum': 3},
             'explanation': {'type': 'string'},
-            'readable_excerpt': {'type': 'string'},
             'fragment': {'type': 'integer', 'minimum': first_fragment, 'maximum': last_fragment},
         },
     }
@@ -117,11 +128,18 @@ def _complete(messages, count, first_fragment, last_fragment):
         'type': 'object', 'additionalProperties': False, 'required': ['questions'],
         'properties': {'questions': {'type': 'array', 'minItems': count, 'maxItems': count, 'items': item}},
     }
+    try:
+        return _request_json(messages, schema, 'lecture_quiz', count * 380)['questions']
+    except (KeyError, TypeError) as exc:
+        raise LectureQuizError('Модель вернула неполный ответ.') from exc
+
+
+def _request_json(messages, schema, name, max_tokens):
     request = Request(
         'http://127.0.0.1:8087/v1/chat/completions',
         data=json.dumps({
-            'messages': messages, 'temperature': 0.25, 'max_tokens': count * 480,
-            'response_format': {'type': 'json_schema', 'json_schema': {'name': 'lecture_quiz', 'schema': schema}},
+            'messages': messages, 'temperature': 0.25, 'max_tokens': max_tokens,
+            'response_format': {'type': 'json_schema', 'json_schema': {'name': name, 'schema': schema}},
         }, ensure_ascii=False).encode('utf-8'),
         headers={'Content-Type': 'application/json'},
     )
@@ -129,22 +147,50 @@ def _complete(messages, count, first_fragment, last_fragment):
         opener = build_opener(ProxyHandler({}), _NoRedirect())
         with opener.open(request, timeout=180) as response:
             payload = json.loads(response.read(1024 * 1024))
-        return json.loads(payload['choices'][0]['message']['content'])['questions']
+        return json.loads(payload['choices'][0]['message']['content'])
     except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
         raise LectureQuizError('Локальная модель недоступна или вернула неполный ответ. Проверьте llama.cpp и повторите.') from exc
+
+
+def _repair_excerpts(questions):
+    spans = list(dict.fromkeys(
+        run.replace(' ', '')
+        for *_, excerpt in questions
+        for run in SPACED_LETTERS.findall(excerpt)
+    ))[:24]
+    if not spans:
+        return questions
+    messages = [
+        {'role': 'system', 'content': (
+            'Восстанавливай пробелы в русском тексте. Ставь пробелы между словами. Не меняй сами буквы.'
+        )},
+        {'role': 'user', 'content': (
+            'Расставь пробелы между словами в каждой из этих строк без пробелов. '
+            f'Верни массив строк в том же порядке: {json.dumps(spans, ensure_ascii=False)}'
+        )},
+    ]
+    schema = {
+        'type': 'object', 'additionalProperties': False, 'required': ['repairs'],
+        'properties': {'repairs': {'type': 'array', 'maxItems': len(spans), 'items': {'type': 'string'}}},
+    }
+    try:
+        repairs = _request_json(messages, schema, 'spacing', 1000)['repairs']
+    except (LectureQuizError, KeyError, TypeError):
+        return questions
+    return [(*fields, _readable_excerpt(excerpt, repairs)) for *fields, excerpt in questions]
 
 
 def generate_quiz(files, count, difficulty):
     fragments = list(enumerate(_fragments(files), 1))
     seen = set()
     if count < len(files):
-        return _generate_questions(fragments, count, difficulty, seen)
+        return _repair_excerpts(_generate_questions(fragments, count, difficulty, seen))
 
     questions = []
     quota, extra = divmod(count, len(files))
     for index, (_, entries) in enumerate(groupby(fragments, key=lambda item: item[1][0])):
         questions.extend(_generate_questions(list(entries), quota + (index < extra), difficulty, seen))
-    return questions
+    return _repair_excerpts(questions)
 
 
 def _generate_questions(fragments, count, difficulty, seen):
@@ -161,9 +207,7 @@ def _generate_questions(fragments, count, difficulty, seen):
             f'Составь {count} разных вопросов. {DIFFICULTY[difficulty]} '
             'Дай четыре правдоподобных варианта и ровно один правильный; correct — индекс с нуля. '
             'Объясни правильный ответ и укажи номер подтверждающего отрывка в fragment. '
-            'Охвати разные файлы, когда вопросов достаточно. Если в выбранном отрывке буквы слов '
-            'разделены пробелами, запиши весь исходный отрывок в readable_excerpt, исправив только '
-            'пробелы. Сохрани каждый символ кроме пробелов. Для обычного текста верни пустую строку. '
+            'Охвати разные файлы, когда вопросов достаточно. '
             f'Избегай фактов, для которых нужны рисунки или отсутствующие формулы.\n\n{material}'
         )},
     ]
@@ -189,8 +233,6 @@ def _generate_questions(fragments, count, difficulty, seen):
                 raise ValueError
             seen.add(text.casefold())
             name, unit, number, excerpt = sources[fragment]
-            repaired = question.get('readable_excerpt')
-            excerpt = _readable_excerpt(excerpt, repaired if isinstance(repaired, str) else '')
             reference = f'{name[:200]} — {unit} {number}, отрывок №{fragment}'
             checked.append((text, explanation, options, correct, reference, excerpt))
         return checked

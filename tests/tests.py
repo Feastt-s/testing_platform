@@ -362,8 +362,8 @@ class LectureQuizTests(TestCase):
     def test_pdf_spacing_repair_preserves_non_whitespace_characters(self):
         original = 'Ц и ф р о в о й сигнал и у р о в н и квантования.'
         repaired = 'Цифровой сигнал и уровни квантования.'
-        self.assertEqual(_readable_excerpt(original, repaired), repaired)
-        self.assertEqual(_readable_excerpt(original, repaired.replace('и уровни', 'и скорость')), original)
+        self.assertEqual(_readable_excerpt(original, ['Цифровой', 'уровни']), repaired)
+        self.assertEqual(_readable_excerpt(original, ['скорость']), original)
 
 
     @patch('tests.lecture_quiz._complete')
