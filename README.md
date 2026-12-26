@@ -10,25 +10,21 @@
 
 ## Быстрый запуск
 
-```bat
-:: 1. Создать окружение (Python 3.12+) и установить зависимости
-py -m venv venv
-venv\Scripts\activate
-python -m pip install -r requirements.txt
-:: Для сохранения сессий между перезапусками задайте постоянный DJANGO_SECRET_KEY в окружении.
+В PowerShell из папки проекта выполните:
 
-:: 2. Применить миграции
-python manage.py migrate
-
-:: 3. Демо-данные (пользователи, дисциплины, тесты)
-python seed_data.py
-
-:: 4. Тест по ЦОС (17 вопросов, включая мультивыбор)
-python seed_dsp.py
-
-:: 5. Запустить сервер
-python manage.py runserver
+```powershell
+py -3.12 -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe manage.py migrate
+.\venv\Scripts\python.exe manage.py runserver
 ```
+
+Если окружение уже создано, первую команду можно пропустить. Если системный Python
+пишет `No module named 'django'`, используйте Python из `venv`, как в примере.
+Для сохранения сессий между перезапусками задайте постоянный `DJANGO_SECRET_KEY`.
+
+Демо-данные при необходимости добавляются командами
+`.\venv\Scripts\python.exe seed_data.py` и `.\venv\Scripts\python.exe seed_dsp.py`.
 
 Сайт: <http://127.0.0.1:8000/> · Админ-панель: <http://127.0.0.1:8000/admin/>
 

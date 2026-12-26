@@ -9,13 +9,9 @@ urlpatterns = [
     path('tests/<int:test_id>/', views.start_test, name='start_test'),
     path('tests/<int:test_id>/favorite/', views.toggle_favorite, name='toggle_favorite'),
     path('result/<int:attempt_id>/', views.test_result, name='test_result'),
-    path('rating/', views.rating_view, name='rating'),
     path('favorites/', views.favorites_view, name='favorites'),
     path('mistakes/', views.mistakes_view, name='mistakes'),
     path('mistakes/practice/', views.practice_view, name='practice'),
-    path('profile/', views.profile_view, name='profile'),
-    path('profile/edit/', views.edit_profile, name='edit_profile'),
-    path('profile/<int:user_id>/', views.public_profile, name='public_profile'),
 
     path('manage/', manage_views.manage_tests, name='manage_tests'),
     path('manage/test/new/', manage_views.manage_test_new, name='manage_test_new'),

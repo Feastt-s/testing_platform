@@ -31,20 +31,17 @@
 </form>
 
 <script>
-const totalSeconds = {{ test.time_limit|default:0 }} * 60;
-const el = document.getElementById('timer');
-if (totalSeconds > 0) {
-    let seconds = totalSeconds;
-    const t = setInterval(() => {
-        if (seconds <= 0) {
-            clearInterval(t);
-            document.getElementById('test-form').submit();
-        }
-        const m = Math.floor(seconds / 60);
-        const s = String(seconds % 60).padStart(2, '0');
-        el.textContent = `Осталось: ${m}:${s}`;
-        seconds--;
-    }, 1000);
+const deadline = Number('{{ deadline_ms|stringformat:"d" }}');
+if (deadline) {
+    const timer = document.getElementById('timer');
+    const updateTimer = () => {
+        const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+        timer.textContent = seconds
+            ? `Осталось: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+            : 'Время вышло. Вернитесь к списку тестов, чтобы начать новую попытку.';
+    };
+    updateTimer();
+    setInterval(updateTimer, 1000);
 }
 </script>
 {% endblock %}
