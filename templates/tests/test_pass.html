@@ -9,6 +9,7 @@
 
 <form method="post" id="test-form">
     {% csrf_token %}
+    <input type="hidden" name="submission_id" value="{{ submission_id }}">
     {% for item in question_data %}
         <div class="card question-card">
             <p class="q-text"><b>{{ forloop.counter }}. {{ item.question.text }}</b></p>

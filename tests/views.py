@@ -1,10 +1,11 @@
 import random
+from uuid import UUID, uuid4
 
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
 from django.contrib import messages
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import F
 
 from .models import Discipline, Test, Question, AnswerOption, Attempt, Response, Favorite, PracticeAnswer
@@ -31,48 +32,71 @@ def test_list(request):
 @login_required
 def start_test(request, test_id):
     test = get_object_or_404(Test, id=test_id)
-    session_key = f'test_started_{test.id}'
+    session_key = f'test_submission_{test.id}'
     now = timezone.now()
-    started = request.session.get(session_key)
+    pending = request.session.get(session_key)
     if request.method == 'POST':
-        if started is None or (test.time_limit and now.timestamp() >= started + test.time_limit * 60):
-            request.session.pop(session_key, None)
-            messages.error(request, 'Время попытки истекло или тест не был начат.')
+        try:
+            submission_id = UUID(request.POST.get('submission_id', ''))
+        except ValueError:
+            messages.error(request, 'Откройте тест заново, чтобы начать попытку.')
             return redirect('test_list')
 
-        with transaction.atomic():
-            attempt = Attempt.objects.create(
-                user=request.user, test=test, finished_at=now
-            )
-            score = 0
-            for question in test.questions.prefetch_related('options'):
-                selected_ids = request.POST.getlist(f'q{question.id}')
-                selected_set = {int(i) for i in selected_ids if str(i).isdigit()}
-                selected = list(question.options.filter(id__in=selected_set))
-                correct_ids = set(
-                    question.options.filter(is_correct=True).values_list('id', flat=True)
-                )
-                is_correct = bool(selected_set) and selected_set == correct_ids
-                if is_correct:
-                    score += question.weight
-                response = Response.objects.create(
-                    attempt=attempt,
-                    question=question,
-                    selected_option=selected[0] if selected else None,
-                    is_correct=is_correct,
-                )
-                response.selected_options.set(selected)
+        submitted = Attempt.objects.filter(user=request.user, test=test, submission_id=submission_id)
+        if not pending or pending['id'] != str(submission_id):
+            attempt = submitted.first()
+            if attempt:
+                return redirect('test_result', attempt_id=attempt.id)
+            messages.error(request, 'Эта попытка больше не активна.')
+            return redirect('test_list')
 
-            attempt.score = score
-            attempt.save(update_fields=['score'])
-            profile, _ = Profile.objects.get_or_create(user=request.user)
-            Profile.objects.filter(pk=profile.pk).update(total_score=F("total_score") + score)
-        request.session.pop(session_key, None)
+        if test.time_limit and now.timestamp() >= pending['started'] + test.time_limit * 60:
+            attempt = submitted.first()
+            if attempt:
+                return redirect('test_result', attempt_id=attempt.id)
+            request.session.pop(session_key, None)
+            messages.error(request, 'Время попытки истекло.')
+            return redirect('test_list')
+
+        try:
+            with transaction.atomic():
+                attempt = Attempt.objects.create(
+                    user=request.user, test=test, submission_id=submission_id, finished_at=now
+                )
+                score = 0
+                for question in test.questions.prefetch_related('options'):
+                    selected_ids = request.POST.getlist(f'q{question.id}')
+                    selected_set = {int(i) for i in selected_ids if str(i).isdigit()}
+                    selected = list(question.options.filter(id__in=selected_set))
+                    correct_ids = set(
+                        question.options.filter(is_correct=True).values_list('id', flat=True)
+                    )
+                    is_correct = bool(selected_set) and selected_set == correct_ids
+                    if is_correct:
+                        score += question.weight
+                    response = Response.objects.create(
+                        attempt=attempt,
+                        question=question,
+                        selected_option=selected[0] if selected else None,
+                        is_correct=is_correct,
+                    )
+                    response.selected_options.set(selected)
+
+                attempt.score = score
+                attempt.save(update_fields=['score'])
+                profile, _ = Profile.objects.get_or_create(user=request.user)
+                Profile.objects.filter(pk=profile.pk).update(total_score=F("total_score") + score)
+        except IntegrityError:
+            attempt = submitted.first()
+            if attempt is None:
+                raise
         return redirect('test_result', attempt_id=attempt.id)
 
-    if started is None:
-        started = request.session[session_key] = now.timestamp()
-    deadline_ms = int((started + test.time_limit * 60) * 1000) if test.time_limit else 0
+    if not pending or Attempt.objects.filter(
+        user=request.user, test=test, submission_id=pending['id'],
+    ).exists():
+        pending = request.session[session_key] = {'id': str(uuid4()), 'started': now.timestamp()}
+    deadline_ms = int((pending['started'] + test.time_limit * 60) * 1000) if test.time_limit else 0
     questions = list(test.questions.prefetch_related('options'))
     if test.shuffle_questions:
         random.shuffle(questions)
@@ -90,6 +114,7 @@ def start_test(request, test_id):
         'test': test,
         'question_data': question_data,
         'deadline_ms': deadline_ms,
+        'submission_id': pending['id'],
     })
 
 

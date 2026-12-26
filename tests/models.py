@@ -47,6 +47,7 @@ class AnswerOption(models.Model):
 class Attempt(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='attempts')
     test = models.ForeignKey(Test, on_delete=models.CASCADE)
+    submission_id = models.UUIDField(unique=True, null=True, editable=False)
     score = models.IntegerField(default=0)
     started_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
