@@ -16,6 +16,7 @@ class Test(models.Model):
     description = models.TextField(blank=True)
     time_limit = models.PositiveIntegerField(default=10, help_text='Время в минутах')
     image = models.ImageField(upload_to='tests/', blank=True, null=True)
+    archived = models.BooleanField(default=False, verbose_name='В архиве')
     shuffle_questions = models.BooleanField(default=True, verbose_name='Перемешивать вопросы')
     shuffle_options = models.BooleanField(default=True, verbose_name='Перемешивать варианты')
 
@@ -46,7 +47,8 @@ class AnswerOption(models.Model):
 
 class Attempt(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='attempts')
-    test = models.ForeignKey(Test, on_delete=models.CASCADE)
+    test = models.ForeignKey(Test, on_delete=models.PROTECT)
+    review = models.JSONField(null=True, editable=False)
     submission_id = models.UUIDField(unique=True, null=True, editable=False)
     score = models.IntegerField(default=0)
     started_at = models.DateTimeField(auto_now_add=True)

@@ -14,17 +14,19 @@
         <tbody>
         {% for test in tests %}
             <tr>
-                <td>{{ test.title }}</td>
+                <td>{{ test.title }}{% if test.archived %} <span class="muted">(в архиве)</span>{% endif %}</td>
                 <td>{{ test.discipline.name }}</td>
                 <td>{{ test.qcount }}</td>
                 <td>{{ test.time_limit }} мин</td>
                 <td class="actions">
                     <a href="{% url 'manage_questions' test.id %}" class="link">Вопросы</a>
                     <a href="{% url 'manage_test_edit' test.id %}" class="link">Изменить</a>
-                    <form method="post" action="{% url 'manage_test_delete' test.id %}" class="inline" onsubmit="return confirm('Удалить тест?');">
+                    {% if not test.archived %}
+                    <form method="post" action="{% url 'manage_test_delete' test.id %}" class="inline" onsubmit="return confirm('Переместить тест в архив?');">
                         {% csrf_token %}
-                        <button type="submit" class="link danger">Удалить</button>
+                        <button type="submit" class="link danger">В архив</button>
                     </form>
+                    {% endif %}
                 </td>
             </tr>
         {% empty %}

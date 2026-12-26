@@ -19,7 +19,7 @@ class DisciplineAdmin(admin.ModelAdmin):
 
 @admin.register(Test)
 class TestAdmin(admin.ModelAdmin):
-    list_display = ('title', 'discipline', 'time_limit')
+    list_display = ('title', 'discipline', 'time_limit', 'archived')
     inlines = [QuestionInline]
 
 

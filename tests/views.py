@@ -6,7 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.utils import timezone
 from django.contrib import messages
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Prefetch
 
 from .models import Discipline, Test, Question, AnswerOption, Attempt, Response, Favorite, PracticeAnswer
 from users.models import Profile
@@ -17,7 +17,9 @@ def home(request):
 
 
 def test_list(request):
-    disciplines = Discipline.objects.prefetch_related('tests').all()
+    disciplines = Discipline.objects.prefetch_related(
+        Prefetch('tests', queryset=Test.objects.filter(archived=False))
+    )
     favorites = set()
     if request.user.is_authenticated:
         favorites = set(
@@ -31,7 +33,7 @@ def test_list(request):
 
 @login_required
 def start_test(request, test_id):
-    test = get_object_or_404(Test, id=test_id)
+    test = get_object_or_404(Test, id=test_id, archived=False)
     session_key = f'test_submission_{test.id}'
     now = timezone.now()
     pending = request.session.get(session_key)
@@ -64,13 +66,14 @@ def start_test(request, test_id):
                     user=request.user, test=test, submission_id=submission_id, finished_at=now
                 )
                 score = 0
+                review = {'title': test.title, 'total_weight': 0, 'answers': []}
                 for question in test.questions.prefetch_related('options'):
                     selected_ids = request.POST.getlist(f'q{question.id}')
                     selected_set = {int(i) for i in selected_ids if str(i).isdigit()}
-                    selected = list(question.options.filter(id__in=selected_set))
-                    correct_ids = set(
-                        question.options.filter(is_correct=True).values_list('id', flat=True)
-                    )
+                    options = list(question.options.all())
+                    selected = [option for option in options if option.pk in selected_set]
+                    correct = [option for option in options if option.is_correct]
+                    correct_ids = {option.pk for option in correct}
                     is_correct = bool(selected_set) and selected_set == correct_ids
                     if is_correct:
                         score += question.weight
@@ -81,9 +84,19 @@ def start_test(request, test_id):
                         is_correct=is_correct,
                     )
                     response.selected_options.set(selected)
+                    review['total_weight'] += question.weight
+                    review['answers'].append({
+                        'text': question.text,
+                        'selected': [option.text for option in selected],
+                        'correct': [option.text for option in correct],
+                        'is_correct': is_correct,
+                        'explanation': question.explanation,
+                        'source': question.source,
+                    })
 
                 attempt.score = score
-                attempt.save(update_fields=['score'])
+                attempt.review = review
+                attempt.save(update_fields=['score', 'review'])
                 profile, _ = Profile.objects.get_or_create(user=request.user)
                 Profile.objects.filter(pk=profile.pk).update(total_score=F("total_score") + score)
         except IntegrityError:
@@ -120,26 +133,41 @@ def start_test(request, test_id):
 
 @login_required
 def test_result(request, attempt_id):
-    attempt = get_object_or_404(Attempt, id=attempt_id, user=request.user)
-    questions = list(attempt.test.questions.all())
-    responses = list(
-        attempt.responses.select_related('question')
-        .prefetch_related('selected_options', 'question__options')
-        .order_by('question_id')
-    )
-    context = {
+    attempt = get_object_or_404(Attempt.objects.select_related('test'), id=attempt_id, user=request.user)
+    review = attempt.review
+    if review is None:
+        questions = list(attempt.test.questions.all())
+        answers = []
+        for response in attempt.responses.select_related('question', 'selected_option').prefetch_related(
+            'selected_options', 'question__options',
+        ):
+            question = response.question
+            selected = list(response.selected_options.all())
+            if not selected and response.selected_option:
+                selected = [response.selected_option]
+            answers.append({
+                'text': question.text,
+                'selected': [option.text for option in selected],
+                'correct': [option.text for option in question.options.all() if option.is_correct],
+                'is_correct': response.is_correct,
+                'explanation': question.explanation,
+                'source': question.source,
+            })
+        review = {'title': attempt.test.title, 'total_weight': sum(q.weight for q in questions), 'answers': answers}
+        question_count = len(questions)
+    else:
+        question_count = len(review['answers'])
+    return render(request, 'tests/test_result.html', {
         'attempt': attempt,
-        'responses': responses,
-        'question_count': len(questions),
-        'correct_count': sum(1 for r in responses if r.is_correct),
-        'total_weight': sum(q.weight for q in questions),
-    }
-    return render(request, 'tests/test_result.html', context)
+        'review': review,
+        'question_count': question_count,
+        'correct_count': sum(answer['is_correct'] for answer in review['answers']),
+    })
 
 
 @login_required
 def toggle_favorite(request, test_id):
-    test = get_object_or_404(Test, id=test_id)
+    test = get_object_or_404(Test, id=test_id, archived=False)
     favorite, created = Favorite.objects.get_or_create(user=request.user, test=test)
     if not created:
         favorite.delete()
@@ -151,7 +179,7 @@ def toggle_favorite(request, test_id):
 
 @login_required
 def favorites_view(request):
-    favorites = Favorite.objects.filter(user=request.user).select_related(
+    favorites = Favorite.objects.filter(user=request.user, test__archived=False).select_related(
         'test', 'test__discipline'
     )
     return render(request, 'tests/favorites.html', {'favorites': favorites})

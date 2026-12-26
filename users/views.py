@@ -80,7 +80,7 @@ def _profile_context(user_obj):
     for test, atts in by_test.items():
         ordered = sorted(atts, key=lambda x: x.finished_at or x.started_at, reverse=True)
         best = max(atts, key=lambda x: x.score)
-        total_weight = sum(q.weight for q in test.questions.all())
+        total_weight = best.review['total_weight'] if best.review else sum(q.weight for q in test.questions.all())
         test_groups.append({
             'test': test,
             'attempts': ordered,

@@ -56,7 +56,8 @@ def manage_test_edit(request, test_id):
 def manage_test_delete(request, test_id):
     if request.method == 'POST':
         test = get_object_or_404(Test, id=test_id)
-        test.delete()
+        test.archived = True
+        test.save(update_fields=['archived'])
     return redirect('manage_tests')
 
 

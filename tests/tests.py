@@ -62,6 +62,32 @@ class AttemptTests(TestCase):
         self.assertRedirects(self.client.post(self.url, answers), reverse('test_list'))
         self.assertFalse(Attempt.objects.exists())
 
+    def test_review_survives_question_changes_and_archiving(self):
+        question = self.test.questions.get()
+        question.explanation = 'Original explanation'
+        question.save()
+        wrong = AnswerOption.objects.create(question=question, text='Five')
+        page = self.client.get(self.url)
+        result = self.client.post(self.url, {
+            f'q{question.pk}': wrong.pk,
+            'submission_id': page.context['submission_id'],
+        })
+        question.delete()
+        self.test.title = 'Revised title'
+        self.test.save()
+        self.client.force_login(User.objects.create_user(username='manager', is_staff=True))
+        self.client.post(reverse('manage_test_delete', args=[self.test.pk]))
+        self.client.force_login(self.user)
+
+        self.assertEqual(self.client.get(self.url).status_code, 404)
+        self.assertNotContains(self.client.get(reverse('test_list')), 'Revised title')
+        review = self.client.get(result.url)
+        self.assertEqual(review.context['review']['title'], 'Quiz')
+        self.assertEqual(review.context['review']['total_weight'], 3)
+        for text in ('Two plus two?', 'Five', 'Four', 'Original explanation'):
+            self.assertContains(review, text)
+        self.assertNotContains(review, 'Revised title')
+
     def test_profile_and_rating_routes(self):
         for name, args in [('profile', []), ('edit_profile', []), ('public_profile', [self.user.pk]), ('rating', [])]:
             with self.subTest(name=name):

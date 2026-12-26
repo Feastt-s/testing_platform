@@ -9,7 +9,7 @@ class TestForm(forms.ModelForm):
         model = Test
         fields = [
             'discipline', 'title', 'description', 'time_limit',
-            'shuffle_questions', 'shuffle_options',
+            'shuffle_questions', 'shuffle_options', 'archived',
         ]
         widgets = {
             'description': forms.Textarea(attrs={'rows': 3}),
