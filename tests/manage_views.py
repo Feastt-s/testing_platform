@@ -1,11 +1,11 @@
 import csv
 
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, F, Sum, Window
+from django.db.models.functions import RowNumber
 from django.http import HttpResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
-from django.contrib.auth.models import User
 
 from .models import Test, Question, Attempt, Response
 from .forms import TestForm, QuestionForm, AnswerOptionFormSet
@@ -108,33 +108,40 @@ def manage_question_delete(request, question_id):
 
 
 def _student_rows():
-    students = (
-        User.objects
-        .filter(is_staff=False, is_superuser=False)
-        .exclude(username='Sva05052006')
-        .exclude(groups__name='Преподаватели')
-        .select_related('profile')
-        .order_by('profile__last_name', 'profile__first_name')
+    partition = [F('user_id'), F('test_id')]
+    best_attempts = list(
+        Attempt.objects
+        .filter(user__is_staff=False, user__is_superuser=False)
+        .exclude(user__username='Sva05052006')
+        .exclude(user__groups__name='Преподаватели')
+        .select_related('user__profile', 'test__discipline')
+        .annotate(
+            attempts_count=Window(Count('pk'), partition_by=partition),
+            position=Window(
+                RowNumber(),
+                partition_by=partition,
+                order_by=[F('score').desc(), F('finished_at').desc(nulls_last=True), F('pk').desc()],
+            ),
+        )
+        .filter(position=1)
+        .order_by('user__profile__last_name', 'user__profile__first_name', 'user_id', 'test_id')
     )
-    tests = Test.objects.select_related('discipline').all()
+    legacy_weights = dict(
+        Test.objects.filter(pk__in={a.test_id for a in best_attempts if a.review is None})
+        .annotate(total=Sum('questions__weight', default=0))
+        .values_list('pk', 'total')
+    )
     rows = []
-    for student in students:
-        for test in tests:
-            attempts = student.attempts.filter(test=test)
-            count = attempts.count()
-            if not count:
-                continue
-            best = attempts.order_by('-score', '-finished_at').first()
-            total_weight = sum(q.weight for q in test.questions.all())
-            passed = best.score >= (total_weight / 2 if total_weight else 1)
-            rows.append({
-                'student': student,
-                'test': test,
-                'best': best,
-                'total_weight': total_weight,
-                'attempts_count': count,
-                'passed': passed,
-            })
+    for best in best_attempts:
+        total_weight = best.review['total_weight'] if best.review is not None else legacy_weights[best.test_id]
+        rows.append({
+            'student': best.user,
+            'test': best.test,
+            'best': best,
+            'total_weight': total_weight,
+            'attempts_count': best.attempts_count,
+            'passed': best.score >= (total_weight / 2 if total_weight else 1),
+        })
     return rows
 
 

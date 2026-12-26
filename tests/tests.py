@@ -10,6 +10,7 @@ from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
+from .manage_views import _student_rows
 from .models import AnswerOption, Attempt, Discipline, Question, Test
 from .views import start_test
 
@@ -150,3 +151,33 @@ class ConcurrentAttemptTests(TransactionTestCase):
         self.assertEqual(attempt.score, 3)
         user.profile.refresh_from_db()
         self.assertEqual(user.profile.total_score, 3)
+
+
+class TeacherReportTests(TestCase):
+    def test_report_uses_best_attempt_and_snapshot_with_bounded_queries(self):
+        discipline = Discipline.objects.create(name='Math')
+        quiz = Test.objects.create(discipline=discipline, title='Quiz')
+        Question.objects.create(test=quiz, text='Current question', weight=10)
+        other = Test.objects.create(discipline=discipline, title='Legacy quiz')
+        Question.objects.create(test=other, text='Legacy question', weight=4)
+        student = User.objects.create_user(username='student')
+        staff = User.objects.create_user(username='staff', is_staff=True)
+        User.objects.create_user(username='without-attempts')
+        Attempt.objects.create(user=staff, test=quiz, score=10)
+        Attempt.objects.create(user=student, test=quiz, score=1, review={'total_weight': 3})
+        Attempt.objects.create(user=student, test=quiz, score=2, review={'total_weight': 4})
+        best = Attempt.objects.create(
+            user=student, test=quiz, score=2, finished_at=timezone.now(), review={'total_weight': 3},
+        )
+        Attempt.objects.create(user=student, test=other, score=1)
+
+        with self.assertNumQueries(2):
+            rows = _student_rows()
+        self.assertEqual(len(rows), 2)
+        current, legacy = rows
+        self.assertEqual(current['best'], best)
+        self.assertEqual(current['attempts_count'], 3)
+        self.assertEqual(current['total_weight'], 3)
+        self.assertTrue(current['passed'])
+        self.assertEqual(legacy['total_weight'], 4)
+        self.assertFalse(legacy['passed'])
