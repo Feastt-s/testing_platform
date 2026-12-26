@@ -51,7 +51,7 @@ def _profile_context(user_obj):
     better = (
         User.objects
         .filter(is_staff=False, is_superuser=False)
-        .exclude(username='Sva05052006')
+
         .exclude(groups__name='Преподаватели')
         .filter(profile__total_score__gt=total_score)
         .count()

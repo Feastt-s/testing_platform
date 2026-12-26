@@ -7,7 +7,7 @@ def rating_view(request):
     users = (
         User.objects
         .filter(is_staff=False, is_superuser=False)
-        .exclude(username='Sva05052006')
+
         .exclude(groups__name='Преподаватели')
         .select_related('profile')
         .annotate(passed=Count('attempts__test', distinct=True), avg=Avg('attempts__score'))

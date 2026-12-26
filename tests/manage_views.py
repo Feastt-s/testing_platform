@@ -162,7 +162,7 @@ def _student_rows():
     best_attempts = list(
         Attempt.objects
         .filter(user__is_staff=False, user__is_superuser=False)
-        .exclude(user__username='Sva05052006')
+
         .exclude(user__groups__name='Преподаватели')
         .select_related('user__profile', 'test__discipline')
         .annotate(

@@ -172,8 +172,10 @@ class TeacherReportTests(TestCase):
         Question.objects.create(test=other, text='Legacy question', weight=4)
         student = User.objects.create_user(username='student')
         staff = User.objects.create_user(username='staff', is_staff=True)
+        superuser = User.objects.create_user(username='root-account', is_superuser=True)
         User.objects.create_user(username='without-attempts')
         Attempt.objects.create(user=staff, test=quiz, score=10)
+        Attempt.objects.create(user=superuser, test=quiz, score=10)
         Attempt.objects.create(user=student, test=quiz, score=1, review={'total_weight': 3})
         Attempt.objects.create(user=student, test=quiz, score=2, review={'total_weight': 4})
         best = Attempt.objects.create(
@@ -191,6 +193,10 @@ class TeacherReportTests(TestCase):
         self.assertTrue(current['passed'])
         self.assertEqual(legacy['total_weight'], 4)
         self.assertFalse(legacy['passed'])
+        rating = self.client.get(reverse('rating'))
+        displayed_users = {row['user'] for row in rating.context['rows']}
+        self.assertIn(student, displayed_users)
+        self.assertNotIn(superuser, displayed_users)
 
 
 class SimilarQuestionTests(TestCase):
