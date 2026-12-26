@@ -286,7 +286,7 @@ class LectureQuizTests(TestCase):
             output = BytesIO()
             writer.write(output)
             pdf = output.getvalue()
-        return dict(title='Filters', discipline=self.discipline.pk, count=1, difficulty='hard',
+        return dict(title='Filters', discipline=self.discipline.pk, count=1, difficulty='medium',
                     materials=[SimpleUploadedFile('lecture.pdf', pdf, content_type='application/pdf')])
 
     @patch('tests.lecture_quiz.build_opener')
@@ -312,7 +312,7 @@ class LectureQuizTests(TestCase):
         self.assertEqual(opener.call_args.args[0].proxies, {})
         prompt = json.loads(request.data)['messages'][1]['content']
         self.assertIn(self.excerpt, prompt)
-        self.assertIn('новой ситуации', prompt)
+        self.assertIn('понимание одной связи', prompt)
 
     @patch('tests.lecture_quiz._complete')
     def test_invalid_pdf_or_fragment_never_creates_a_draft(self, complete):
@@ -378,7 +378,7 @@ class LectureQuizTests(TestCase):
         self.assertEqual(questions[1].source, 'slides.pptx — слайд 1, отрывок №2')
         self.assertIn('First slide: sampling', questions[1].explanation)
         prompts = [args[0][1]['content'] for args, _ in complete.call_args_list]
-        self.assertTrue(all('новой ситуации' in prompt for prompt in prompts))
+        self.assertTrue(all('понимание одной связи' in prompt for prompt in prompts))
 
     def test_pdf_spacing_repair_preserves_non_whitespace_characters(self):
         original = 'Ц и ф р о в о й сигнал и у р о в н и квантования.'
@@ -396,3 +396,43 @@ class LectureQuizTests(TestCase):
         self.assertContains(response, 'id_materials_error')
         self.assertFalse(Test.objects.exists())
         complete.assert_not_called()
+
+
+    @patch('tests.lecture_quiz._request_json')
+    def test_hard_retries_an_unsupported_answer_and_blinds_the_solver(self, request_json):
+        solved = {'checks': [{'id': 0, 'answer': 0}]}
+        reversed_solved = {'checks': [{'id': 0, 'answer': 3}]}
+        rejected = {'checks': [{'id': 0, 'supported': False, 'applied': True}]}
+        approved = {'checks': [{'id': 0, 'supported': True, 'applied': True}]}
+        request_json.side_effect = [
+            {'questions': [self.model_question]}, solved, reversed_solved, rejected,
+            {'questions': [{**self.model_question, 'text': 'What happens to high frequencies?'}]},
+            solved, solved, reversed_solved, approved,
+        ]
+        data = self._upload()
+        data['difficulty'] = 'hard'
+        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        self.assertEqual(Test.objects.get().questions.get().text, 'What happens to high frequencies?')
+        solve_messages = request_json.call_args_list[1].args[0]
+        self.assertIn(self.excerpt, solve_messages[1]['content'])
+        self.assertNotIn('"correct"', solve_messages[1]['content'])
+        self.assertNotIn('"explanation"', solve_messages[1]['content'])
+        reversed_prompt = request_json.call_args_list[2].args[0][1]['content']
+        reversed_item = json.loads(reversed_prompt.split('\n', 1)[1])[0]
+        self.assertEqual(reversed_item['options'], self.model_question['options'][::-1])
+        self.assertEqual(request_json.call_args_list[3].args[2], 'review_hard')
+
+    @patch('tests.lecture_quiz._request_json')
+    def test_hard_never_saves_a_question_without_agreement(self, request_json):
+        def model(messages, schema, name, max_tokens):
+            if name == 'lecture_quiz':
+                return {'questions': [{**self.model_question, 'text': f'Question {request_json.call_count}'}]}
+            if name == 'solve_hard':
+                return {'checks': [{'id': 0, 'answer': -1}]}
+            return {'checks': [{'id': 0, 'supported': True, 'applied': True}]}
+        request_json.side_effect = model
+        data = self._upload()
+        data['difficulty'] = 'hard'
+        response = self.client.post(self.url, data)
+        self.assertContains(response, 'Не удалось набрать нужное число сложных задач')
+        self.assertFalse(Test.objects.exists())
