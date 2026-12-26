@@ -1,5 +1,6 @@
 import json
 from io import BytesIO
+from zipfile import ZipFile
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier, Event, current_thread
@@ -18,6 +19,7 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from users.permissions import TEACHER_GROUP
 
+from .lecture_quiz import _readable_excerpt
 from .manage_views import _student_rows
 from .models import AnswerOption, Attempt, Discipline, Question, Test
 from .views import start_test
@@ -279,7 +281,7 @@ class LectureQuizTests(TestCase):
             writer.write(output)
             pdf = output.getvalue()
         return dict(title='Filters', discipline=self.discipline.pk, count=1, difficulty='hard',
-                    pdf=SimpleUploadedFile('lecture.pdf', pdf, content_type='application/pdf'))
+                    materials=[SimpleUploadedFile('lecture.pdf', pdf, content_type='application/pdf')])
 
     @patch('tests.lecture_quiz.build_opener')
     def test_creates_archived_draft_with_local_source(self, opener):
@@ -287,6 +289,7 @@ class LectureQuizTests(TestCase):
         opener.return_value.open.return_value = BytesIO(json.dumps(data).encode())
         page = self.client.get(self.url)
         self.assertContains(page, 'multipart/form-data')
+        self.assertContains(page, 'multiple')
         self.assertNotContains(page, 'cdn.jsdelivr.net')
         response = self.client.post(self.url, self._upload())
         self.assertEqual(response.status_code, 302)
@@ -308,7 +311,7 @@ class LectureQuizTests(TestCase):
     @patch('tests.lecture_quiz._complete')
     def test_invalid_pdf_or_fragment_never_creates_a_draft(self, complete):
         bad = self.client.post(self.url, self._upload(b'not a PDF'))
-        self.assertContains(bad, 'Не удалось прочитать PDF')
+        self.assertContains(bad, 'Не удалось прочитать файл «lecture.pdf»')
         complete.assert_not_called()
         complete.return_value = [{**self.model_question, 'fragment': 999}]
         invalid = self.client.post(self.url, self._upload())
@@ -324,3 +327,51 @@ class LectureQuizTests(TestCase):
         self.client.force_login(User.objects.create_user(username='student'))
         self.assertRedirects(self.client.post(self.url, self._upload()), reverse('login') + '?next=' + self.url)
         self.assertEqual(opener.return_value.open.call_count, 1)
+
+
+    @patch('tests.lecture_quiz._complete')
+    def test_pptx_display_order_and_pdf_references(self, complete):
+        pptx = BytesIO()
+        with ZipFile(pptx, 'w') as archive:
+            archive.writestr('ppt/presentation.xml', """
+                <p:presentation xmlns:p="urn:p" xmlns:r="urn:r">
+                  <p:sldIdLst><p:sldId r:id="r2"/><p:sldId r:id="r1"/></p:sldIdLst>
+                </p:presentation>""")
+            archive.writestr('ppt/_rels/presentation.xml.rels', """
+                <Relationships>
+                  <Relationship Id="r1" Target="slides/slide1.xml" Type="urn:/slide"/>
+                  <Relationship Id="r2" Target="slides/slide2.xml" Type="urn:/slide"/>
+                </Relationships>""")
+            for number, item in [(1, 'Second slide: digital filters can use feedback.'),
+                                 (2, 'First slide: sampling measures a signal at discrete times.')]:
+                archive.writestr(f'ppt/slides/slide{number}.xml', f'<s><p><t>{item}</t></p></s>')
+        data = self._upload()
+        data['materials'].append(SimpleUploadedFile('slides.pptx', pptx.getvalue()))
+        data['count'] = 2
+        complete.side_effect = [
+            [self.model_question],
+            [{**self.model_question, 'text': 'What is sampling?', 'fragment': 2}],
+        ]
+        response = self.client.post(self.url, data)
+        self.assertEqual(response.status_code, 302)
+        questions = list(Test.objects.get().questions.order_by('pk'))
+        self.assertEqual(questions[0].source, 'lecture.pdf — стр. 1, отрывок №1')
+        self.assertEqual(questions[1].source, 'slides.pptx — слайд 1, отрывок №2')
+        self.assertIn('First slide: sampling', questions[1].explanation)
+
+    def test_pdf_spacing_repair_preserves_non_whitespace_characters(self):
+        original = 'Ц и ф р о в о й сигнал и у р о в н и квантования.'
+        repaired = 'Цифровой сигнал и уровни квантования.'
+        self.assertEqual(_readable_excerpt(original, repaired), repaired)
+        self.assertEqual(_readable_excerpt(original, repaired.replace('и уровни', 'и скорость')), original)
+
+
+    @patch('tests.lecture_quiz._complete')
+    def test_multiple_upload_validates_each_file(self, complete):
+        data = self._upload()
+        data['materials'].append(SimpleUploadedFile('not-supported.txt', b'lecture'))
+        response = self.client.post(self.url, data)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id_materials_error')
+        self.assertFalse(Test.objects.exists())
+        complete.assert_not_called()

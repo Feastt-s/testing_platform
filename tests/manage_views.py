@@ -46,20 +46,18 @@ def manage_generate_quiz(request):
     form = LectureQuizForm(request.POST, request.FILES) if request.method == 'POST' else LectureQuizForm()
     if request.method == 'POST' and form.is_valid():
         data = form.cleaned_data
-        pdf = data['pdf']
         try:
-            questions = generate_quiz(pdf, data['count'], data['difficulty'])
+            questions = generate_quiz(data['materials'], data['count'], data['difficulty'])
         except LectureQuizError as exc:
             form.add_error(None, str(exc))
         else:
             with transaction.atomic():
                 test = Test.objects.create(title=data['title'], discipline=data['discipline'], archived=True)
-                for text, explanation, options, correct, fragment, page, excerpt in questions:
-                    reference = f'стр. {page}, отрывок №{fragment}'
+                for text, explanation, options, correct, reference, excerpt in questions:
                     question = Question.objects.create(
                         test=test, text=text,
                         explanation=f'{explanation}\n\nФрагмент лекции: {excerpt}',
-                        source=f'{pdf.name[:200]} — {reference}',
+                        source=reference,
                     )
                     AnswerOption.objects.bulk_create([
                         AnswerOption(question=question, text=option, is_correct=i == correct)

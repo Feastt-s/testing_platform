@@ -1,8 +1,8 @@
 {% extends 'base.html' %}
-{% block title %}Создать тест из PDF{% endblock %}
+{% block title %}Создать тест из PDF и PPTX{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Создать тест из PDF</h1></div>
-<p class="muted">Загрузите PDF с текстом до 10 МБ и 60 страниц. Модель создаст черновик из выбранных отрывков. Проверьте его перед публикацией.</p>
+<div class="page-head"><h1>Создать тест из PDF и PPTX</h1></div>
+<p class="muted">Можно загрузить до 6 файлов PDF и PPTX, до 10 МБ каждый и 30 МБ суммарно. Лимит на файл: 60 страниц PDF или 120 слайдов. Чтобы в черновике был вопрос по каждому файлу, задайте не меньше вопросов, чем файлов.</p>
 <form method="post" enctype="multipart/form-data" class="card form-card" id="lecture-quiz-form">
     {% csrf_token %}
     {{ form.non_field_errors }}
