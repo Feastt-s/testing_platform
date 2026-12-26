@@ -324,6 +324,19 @@ class LectureQuizTests(TestCase):
         self.assertContains(invalid, 'некорректный черновик')
         self.assertFalse(Test.objects.exists())
 
+    @patch('tests.lecture_quiz._complete')
+    def test_easy_and_medium_use_distinct_grounded_tasks(self, complete):
+        complete.return_value = [self.model_question]
+        for difficulty, instruction in [('easy', 'один явно названный факт'),
+                                        ('medium', 'понимание одной связи')]:
+            data = self._upload()
+            data['difficulty'] = difficulty
+            with self.subTest(difficulty=difficulty):
+                self.assertEqual(self.client.post(self.url, data).status_code, 302)
+                prompt = complete.call_args.args[0][1]['content']
+                self.assertIn(instruction, prompt)
+                self.assertIn('Не добавляй фактов', prompt)
+
     @patch('tests.lecture_quiz.build_opener')
     def test_unavailable_model_and_student_access(self, opener):
         opener.return_value.open.side_effect = ConnectionRefusedError
@@ -364,6 +377,8 @@ class LectureQuizTests(TestCase):
         self.assertEqual(questions[0].source, 'lecture.pdf — стр. 1, отрывок №1')
         self.assertEqual(questions[1].source, 'slides.pptx — слайд 1, отрывок №2')
         self.assertIn('First slide: sampling', questions[1].explanation)
+        prompts = [args[0][1]['content'] for args, _ in complete.call_args_list]
+        self.assertTrue(all('новой ситуации' in prompt for prompt in prompts))
 
     def test_pdf_spacing_repair_preserves_non_whitespace_characters(self):
         original = 'Ц и ф р о в о й сигнал и у р о в н и квантования.'

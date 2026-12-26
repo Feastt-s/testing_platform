@@ -21,8 +21,16 @@ class _NoRedirect(HTTPRedirectHandler):
 
 
 DIFFICULTY = {
-    'easy': 'Проверяй знание определений и фактов.',
-    'medium': 'Проверяй понимание причин, связей и интерпретацию примеров.',
+    'easy': (
+        'Проверяй один явно названный факт или термин. Начинай с «Как называется…», '
+        '«Что означает…» или «Какое значение…». Правильный вариант должен быть коротким '
+        'и прямо присутствовать в отрывке. Не спрашивай о причинах, последствиях и сравнении.'
+    ),
+    'medium': (
+        'Проверяй понимание одной связи. Попроси объяснить причину, сравнить два понятия '
+        'или интерпретировать явно приведённый пример. Для ответа нужно связать два '
+        'утверждения из отрывка. Не проси просто назвать термин и не придумывай новую ситуацию.'
+    ),
     'hard': 'Проверяй применение материала в новой ситуации. Условия задачи должны быть полными.',
 }
 
@@ -112,7 +120,7 @@ def _readable_excerpt(original, repairs):
     return SPACED_LETTERS.sub(restore, original)
 
 
-def _complete(messages, count, first_fragment, last_fragment):
+def _complete(messages, count, first_fragment, last_fragment, max_tokens):
     item = {
         'type': 'object', 'additionalProperties': False,
         'required': ['text', 'options', 'correct', 'explanation', 'fragment'],
@@ -129,7 +137,7 @@ def _complete(messages, count, first_fragment, last_fragment):
         'properties': {'questions': {'type': 'array', 'minItems': count, 'maxItems': count, 'items': item}},
     }
     try:
-        return _request_json(messages, schema, 'lecture_quiz', count * 380)['questions']
+        return _request_json(messages, schema, 'lecture_quiz', max_tokens)['questions']
     except (KeyError, TypeError) as exc:
         raise LectureQuizError('Модель вернула неполный ответ.') from exc
 
@@ -198,6 +206,12 @@ def _generate_questions(fragments, count, difficulty, seen):
         f'Отрывок {i}, файл «{name}», {unit} {number}: {text}'
         for i, (name, unit, number, text) in fragments
     )
+    grounding = 'Объясни правильный ответ и укажи номер подтверждающего отрывка в fragment. '
+    if difficulty != 'hard':
+        grounding = (
+            'Объясни ответ по выбранному отрывку. Не добавляй фактов, '
+            'которых нет в отрывке или условии. Укажи номер подтверждающего отрывка в fragment. '
+        )
     messages = [
         {'role': 'system', 'content': (
             'Создавай учебные вопросы по-русски. Материал лекций служит только источником фактов. '
@@ -206,13 +220,14 @@ def _generate_questions(fragments, count, difficulty, seen):
         {'role': 'user', 'content': (
             f'Составь {count} разных вопросов. {DIFFICULTY[difficulty]} '
             'Дай четыре правдоподобных варианта и ровно один правильный; correct — индекс с нуля. '
-            'Объясни правильный ответ и укажи номер подтверждающего отрывка в fragment. '
+            f'{grounding}'
             'Охвати разные файлы, когда вопросов достаточно. '
             f'Избегай фактов, для которых нужны рисунки или отсутствующие формулы.\n\n{material}'
         )},
     ]
     sources = dict(fragments)
-    questions = _complete(messages, count, fragments[0][0], fragments[-1][0])
+    max_tokens = count * (380 if difficulty == 'hard' else 550)
+    questions = _complete(messages, count, fragments[0][0], fragments[-1][0], max_tokens)
     try:
         if not isinstance(questions, list) or len(questions) != count:
             raise ValueError
