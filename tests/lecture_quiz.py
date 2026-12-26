@@ -78,9 +78,9 @@ def _pptx_slides(file):
         return slides
 
 
-def _fragments(files):
+def _fragments(files, limit=16):
     # With at most six uploads, every file gets at least two slots.
-    quota, extra = divmod(16, len(files))
+    quota, extra = divmod(limit, len(files))
     fragments = []
     for index, file in enumerate(files):
         is_pdf = PurePath(file.name).suffix.lower() == '.pdf'
@@ -266,39 +266,30 @@ def _check_hard_questions(questions):
             if i in checked and checked[i].get('supported') is True and checked[i].get('applied') is True]
 
 
-def generate_quiz(files, count, difficulty):
-    fragments = list(enumerate(_fragments(files), 1))
-    seen = set()
-    questions = []
+def plan_quiz(files, count):
+    fragments = list(enumerate(_fragments(files, limit=48 if count > 10 else 16), 1))
     quota, extra = divmod(count, len(files))
     groups = [(fragments, count)] if not quota else [
         (list(entries), quota + (index < extra))
         for index, (_, entries) in enumerate(groupby(fragments, key=lambda item: item[1][0]))
     ]
-    for entries, remaining in groups:
-        if difficulty != 'hard':
-            questions.extend(_generate_questions(entries, remaining, difficulty, seen))
-            continue
-        while remaining:
-            size = min(remaining, 4)
-            verified = []
-            for _ in range(4):
-                try:
-                    candidates = _generate_questions(entries, size - len(verified), difficulty, seen)
-                    accepted = _check_hard_questions(_repair_excerpts(candidates))
-                except LectureQuizError:
-                    continue
-                verified.extend(accepted)
-                if len(verified) == size:
-                    break
-            if len(verified) != size:
-                raise LectureQuizError(
-                    'Не удалось набрать нужное число сложных задач, подтверждённых отрывками. '
-                    'Попробуйте меньше вопросов или добавьте материал с правилами и примерами.'
-                )
-            questions.extend(verified)
-            remaining -= size
-    return questions if difficulty == 'hard' else _repair_excerpts(questions)
+    batches = []
+    for entries, size in groups:
+        useful = [entry for entry in entries if len(entry[1][3]) >= 100]
+        ordered = useful + [entry for entry in entries if entry not in useful]
+        for i in range(size):
+            start = i % (len(useful) or len(ordered))
+            batches.append(ordered[start:] + ordered[:start])
+    return batches
+
+
+def generate_batch(fragments, difficulty, seen, attempts):
+    offset = (attempts - 1) % len(fragments)
+    sources = (fragments[offset:] + fragments[:offset])[:3]
+    questions = _repair_excerpts(_generate_questions(sources, 1, difficulty, seen))
+    if difficulty == 'hard' and not _check_hard_questions(questions):
+        raise LectureQuizError('Ключ или объяснение не подтвердились по отрывку. Повторите эту партию.')
+    return questions[0]
 
 
 def _generate_questions(fragments, count, difficulty, seen):
@@ -321,17 +312,18 @@ def _generate_questions(fragments, count, difficulty, seen):
             f'Составь {count} разных вопросов. {DIFFICULTY[difficulty]} '
             'Дай четыре правдоподобных варианта и ровно один правильный; correct — индекс с нуля. '
             f'{grounding}'
-            'Охвати разные файлы, когда вопросов достаточно. '
+            f'По возможности используй первый отрывок (№{fragments[0][0]}). '
+            'Ответ — одно короткое выражение, объяснение — не больше двух предложений. '
             f'Избегай фактов, для которых нужны рисунки или отсутствующие формулы.\n\n{material}'
         )},
     ]
-    if difficulty == 'hard' and seen:
+    if seen:
         messages[1]['content'] += '\n\nНе повторяй эти вопросы: ' + json.dumps(
             [question[:180] for question in sorted(seen)[-24:]], ensure_ascii=False,
         )
     sources = dict(fragments)
     max_tokens = count * 550
-    questions = _complete(messages, count, fragments[0][0], fragments[-1][0], max_tokens)
+    questions = _complete(messages, count, min(sources), max(sources), max_tokens)
     try:
         if not isinstance(questions, list) or len(questions) != count:
             raise ValueError

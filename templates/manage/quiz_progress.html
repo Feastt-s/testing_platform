@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% block title %}Партии генерации{% endblock %}
+{% block content %}
+<div class="page-head"><h1>{{ test.title }}</h1></div>
+<p id="progress" role="status">Готово: {{ ready }} из {{ batches|length }}.</p>
+<div class="hero-actions">
+    <button type="button" class="btn-blue" id="run-pending">Запустить ожидающие партии</button>
+    <button type="button" class="btn-ghost" id="retry-failed">Повторить неудачные партии</button>
+    <a class="btn-ghost" href="{% url 'manage_questions' test.id %}">Открыть черновик</a>
+</div>
+<ol>
+{% for batch in batches %}
+    <li class="card">
+        {% if batch.status == 'done' %}Готово
+        {% elif batch.running %}В работе. После прерывания партия снова доступна через 20 минут.
+        {% else %}
+            {% if batch.error %}{{ batch.error }}{% else %}Ожидает запуска{% endif %}
+            <form method="post" class="inline" data-batch="{{ batch.status }}" action="{% url 'manage_quiz_batch' batch.pk %}">
+                {% csrf_token %}
+                <button type="submit" class="link">{% if batch.error %}Повторить{% else %}Запустить{% endif %}</button>
+            </form>
+        {% endif %}
+    </li>
+{% endfor %}
+</ol>
+<script>
+(() => {
+    const status = document.getElementById('progress');
+    const pending = document.getElementById('run-pending');
+    const retry = document.getElementById('retry-failed');
+    const forms = kind => [...document.querySelectorAll('form[data-batch="' + kind + '"]')];
+    pending.disabled = !forms('pending').length;
+    retry.disabled = !forms('failed').length;
+    async function run(kind) {
+        const queue = forms(kind);
+        if (!queue.length) return;
+        document.querySelectorAll('form[data-batch] button').forEach(button => button.disabled = true);
+        pending.disabled = retry.disabled = true;
+        try {
+            for (const [index, form] of queue.entries()) {
+                status.textContent = 'Обрабатывается партия ' + (index + 1) + ' из ' + queue.length;
+                const response = await fetch(form.action, {method: 'POST', body: new FormData(form)});
+                if (!response.ok) throw new Error('Batch request failed');
+            }
+            window.location.reload();
+        } catch {
+            status.textContent = 'Обработка прервана. Обновите страницу для проверки сохранённых партий.';
+        }
+    }
+    pending.addEventListener('click', () => run('pending'));
+    retry.addEventListener('click', () => run('failed'));
+    {% if autostart %}
+    history.replaceState(null, '', location.pathname);
+    run('pending');
+    {% endif %}
+})();
+</script>
+{% endblock %}

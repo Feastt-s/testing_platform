@@ -22,6 +22,7 @@
                 <td>{{ test.qcount }}</td>
                 <td>{{ test.time_limit }} мин</td>
                 <td class="actions">
+                    {% if test.batch_count %}<a href="{% url 'manage_quiz_progress' test.id %}" class="link">Партии</a>{% endif %}
                     <a href="{% url 'manage_questions' test.id %}" class="link">Вопросы</a>
                     <a href="{% url 'manage_test_edit' test.id %}" class="link">Изменить</a>
                     {% if not test.archived %}

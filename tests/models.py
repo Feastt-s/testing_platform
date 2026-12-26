@@ -24,6 +24,16 @@ class Test(models.Model):
         return self.title
 
 
+class LectureQuizBatch(models.Model):
+    test = models.ForeignKey(Test, on_delete=models.CASCADE, related_name='lecture_batches')
+    difficulty = models.CharField(max_length=6)
+    fragments = models.JSONField()
+    status = models.CharField(max_length=7, default='pending')
+    started_at = models.DateTimeField(null=True)
+    attempts = models.PositiveIntegerField(default=0)
+    error = models.TextField(blank=True)
+
+
 class Question(models.Model):
     test = models.ForeignKey(Test, on_delete=models.CASCADE, related_name='questions')
     text = models.TextField(verbose_name='Текст вопроса')

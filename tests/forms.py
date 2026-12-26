@@ -62,7 +62,7 @@ class LectureQuizForm(forms.Form):
     materials = LectureFilesField(
         label='Лекции в PDF и PPTX', validators=[FileExtensionValidator(['pdf', 'pptx'])],
     )
-    count = forms.IntegerField(label='Количество вопросов', min_value=1, max_value=10, initial=5)
+    count = forms.IntegerField(label='Количество вопросов', min_value=1, max_value=20, initial=5)
     difficulty = forms.ChoiceField(
         label='Сложность', initial='medium',
         choices=[('easy', 'Лёгкая'), ('medium', 'Средняя'), ('hard', 'Сложная')],

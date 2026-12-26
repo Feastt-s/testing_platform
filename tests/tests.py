@@ -19,9 +19,9 @@ from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from users.permissions import TEACHER_GROUP
 
-from .lecture_quiz import _readable_excerpt
+from .lecture_quiz import _readable_excerpt, generate_batch
 from .manage_views import _student_rows
-from .models import AnswerOption, Attempt, Discipline, Question, Test
+from .models import AnswerOption, Attempt, Discipline, LectureQuizBatch, Question, Test
 from .views import start_test
 
 
@@ -289,6 +289,19 @@ class LectureQuizTests(TestCase):
         return dict(title='Filters', discipline=self.discipline.pk, count=1, difficulty='medium',
                     materials=[SimpleUploadedFile('lecture.pdf', pdf, content_type='application/pdf')])
 
+    def _plan(self, data=None):
+        response = self.client.post(self.url, self._upload() if data is None else data)
+        self.assertEqual(response.status_code, 302)
+        test = Test.objects.latest('id')
+        self.assertRedirects(response, reverse('manage_quiz_progress', args=[test.pk]) + '?start=1')
+        return test
+
+    def _run(self, batch):
+        response = self.client.post(reverse('manage_quiz_batch', args=[batch.pk]), follow=True)
+        self.assertEqual(response.status_code, 200)
+        batch.refresh_from_db()
+        return response
+
     @patch('tests.lecture_quiz.build_opener')
     def test_creates_archived_draft_with_local_source(self, opener):
         data = {'choices': [{'message': {'content': json.dumps({'questions': [self.model_question]})}}]}
@@ -297,10 +310,9 @@ class LectureQuizTests(TestCase):
         self.assertContains(page, 'multipart/form-data')
         self.assertContains(page, 'multiple')
         self.assertNotContains(page, 'cdn.jsdelivr.net')
-        response = self.client.post(self.url, self._upload())
-        self.assertEqual(response.status_code, 302)
-        test = Test.objects.get()
-        self.assertRedirects(response, reverse('manage_questions', args=[test.pk]))
+        test = self._plan()
+        opener.return_value.open.assert_not_called()
+        self._run(test.lecture_batches.get())
         self.assertTrue(test.archived)
         self.assertNotContains(self.client.get(reverse('test_list')), 'Filters')
         question = test.questions.get()
@@ -320,9 +332,12 @@ class LectureQuizTests(TestCase):
         self.assertContains(bad, 'Не удалось прочитать файл «lecture.pdf»')
         complete.assert_not_called()
         complete.return_value = [{**self.model_question, 'fragment': 999}]
-        invalid = self.client.post(self.url, self._upload())
+        test = self._plan()
+        batch = test.lecture_batches.get()
+        invalid = self._run(batch)
         self.assertContains(invalid, 'некорректный черновик')
-        self.assertFalse(Test.objects.exists())
+        self.assertFalse(test.questions.exists())
+        self.assertEqual(batch.status, 'failed')
 
     @patch('tests.lecture_quiz._complete')
     def test_easy_and_medium_use_distinct_grounded_tasks(self, complete):
@@ -332,7 +347,8 @@ class LectureQuizTests(TestCase):
             data = self._upload()
             data['difficulty'] = difficulty
             with self.subTest(difficulty=difficulty):
-                self.assertEqual(self.client.post(self.url, data).status_code, 302)
+                test = self._plan(data)
+                self._run(test.lecture_batches.get())
                 prompt = complete.call_args.args[0][1]['content']
                 self.assertIn(instruction, prompt)
                 self.assertIn('Не добавляй фактов', prompt)
@@ -340,9 +356,11 @@ class LectureQuizTests(TestCase):
     @patch('tests.lecture_quiz.build_opener')
     def test_unavailable_model_and_student_access(self, opener):
         opener.return_value.open.side_effect = ConnectionRefusedError
-        failure = self.client.post(self.url, self._upload())
+        test = self._plan()
+        batch = test.lecture_batches.get()
+        failure = self._run(batch)
         self.assertContains(failure, 'Локальная модель недоступна')
-        self.assertFalse(Test.objects.exists())
+        self.assertFalse(test.questions.exists())
         self.client.force_login(User.objects.create_user(username='student'))
         self.assertRedirects(self.client.post(self.url, self._upload()), reverse('login') + '?next=' + self.url)
         self.assertEqual(opener.return_value.open.call_count, 1)
@@ -371,9 +389,10 @@ class LectureQuizTests(TestCase):
             [self.model_question],
             [{**self.model_question, 'text': 'What is sampling?', 'fragment': 2}],
         ]
-        response = self.client.post(self.url, data)
-        self.assertEqual(response.status_code, 302)
-        questions = list(Test.objects.get().questions.order_by('pk'))
+        test = self._plan(data)
+        for batch in test.lecture_batches.order_by('pk'):
+            self._run(batch)
+        questions = list(test.questions.order_by('pk'))
         self.assertEqual(questions[0].source, 'lecture.pdf — стр. 1, отрывок №1')
         self.assertEqual(questions[1].source, 'slides.pptx — слайд 1, отрывок №2')
         self.assertIn('First slide: sampling', questions[1].explanation)
@@ -411,8 +430,13 @@ class LectureQuizTests(TestCase):
         ]
         data = self._upload()
         data['difficulty'] = 'hard'
-        self.assertEqual(self.client.post(self.url, data).status_code, 302)
-        self.assertEqual(Test.objects.get().questions.get().text, 'What happens to high frequencies?')
+        test = self._plan(data)
+        batch = test.lecture_batches.get()
+        self._run(batch)
+        self.assertEqual(batch.status, 'failed')
+        self.assertFalse(test.questions.exists())
+        self._run(batch)
+        self.assertEqual(test.questions.get().text, 'What happens to high frequencies?')
         solve_messages = request_json.call_args_list[1].args[0]
         self.assertIn(self.excerpt, solve_messages[1]['content'])
         self.assertNotIn('"correct"', solve_messages[1]['content'])
@@ -433,6 +457,77 @@ class LectureQuizTests(TestCase):
         request_json.side_effect = model
         data = self._upload()
         data['difficulty'] = 'hard'
-        response = self.client.post(self.url, data)
-        self.assertContains(response, 'Не удалось набрать нужное число сложных задач')
-        self.assertFalse(Test.objects.exists())
+        test = self._plan(data)
+        response = self._run(test.lecture_batches.get())
+        self.assertContains(response, 'не подтвердились по отрывку')
+        self.assertFalse(test.questions.exists())
+
+
+    @patch('tests.lecture_quiz._complete')
+    def test_partial_draft_retries_only_the_failed_batch(self, complete):
+        data = self._upload()
+        data['count'] = 2
+        test = self._plan(data)
+        first, second = test.lecture_batches.order_by('pk')
+        complete.side_effect = [
+            [self.model_question],
+            [{**self.model_question, 'fragment': 999}],
+            [{**self.model_question, 'text': 'Which frequencies are attenuated?'}],
+        ]
+        self._run(first)
+        self._run(second)
+        original = test.questions.get()
+        self.assertEqual((first.status, second.status), ('done', 'failed'))
+        self.assertEqual(first.fragments, [])
+        self.assertTrue(second.fragments)
+        edit = self.client.post(reverse('manage_test_edit', args=[test.pk]), {
+            'title': test.title, 'discipline': test.discipline_id, 'time_limit': test.time_limit,
+        })
+        self.assertContains(edit, 'Сначала завершите генерацию всех партий')
+        test.refresh_from_db()
+        self.assertTrue(test.archived)
+
+        self._run(first)
+        self.assertEqual(complete.call_count, 2)
+        self._run(second)
+        self.assertEqual(test.questions.count(), 2)
+        self.assertTrue(test.questions.filter(pk=original.pk).exists())
+        self.assertEqual((first.attempts, second.attempts), (1, 2))
+        self.assertEqual(second.fragments, [])
+
+    @patch('tests.lecture_quiz._complete')
+    def test_active_batch_is_not_repeated_and_expired_batch_is_recovered(self, complete):
+        batch = self._plan().lecture_batches.get()
+        LectureQuizBatch.objects.filter(pk=batch.pk).update(started_at=timezone.now(), attempts=1)
+        self._run(batch)
+        complete.assert_not_called()
+        self.assertEqual(batch.attempts, 1)
+        LectureQuizBatch.objects.filter(pk=batch.pk).update(started_at=timezone.now()-timedelta(minutes=21))
+        complete.return_value = [self.model_question]
+        self._run(batch)
+        self.assertEqual(batch.status, 'done')
+        self.assertEqual(batch.attempts, 2)
+
+    @patch('tests.lecture_quiz._complete')
+    def test_twenty_batches_can_be_planned_without_calling_the_model(self, complete):
+        data = self._upload()
+        data['count'] = 20
+        test = self._plan(data)
+        self.assertEqual(test.lecture_batches.count(), 20)
+        self.assertContains(self.client.get(reverse('manage_quiz_progress', args=[test.pk])),
+                            'Готово: 0 из 20')
+        complete.assert_not_called()
+
+
+    @patch('tests.lecture_quiz._complete')
+    def test_batch_retry_uses_the_next_fragment_from_the_same_file(self, complete):
+        fragments = [(i, ('lecture.pdf', 'стр.', i, f'Excerpt number {i}.')) for i in range(1, 5)]
+        complete.side_effect = [
+            [{**self.model_question, 'fragment': 1}],
+            [{**self.model_question, 'fragment': 2}],
+        ]
+        first = generate_batch(fragments, 'medium', set(), 1)
+        retry = generate_batch(fragments, 'medium', set(), 2)
+        self.assertIn('стр. 1, отрывок №1', first[-2])
+        self.assertIn('стр. 2, отрывок №2', retry[-2])
+        self.assertEqual([(call.args[2], call.args[3]) for call in complete.call_args_list], [(1, 3), (2, 4)])

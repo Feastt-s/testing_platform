@@ -1,18 +1,20 @@
 import csv
+from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Count, F, Sum, Window
+from django.db.models import Count, F, Q, Sum, Window
 from django.db.models.functions import RowNumber
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.urls import reverse
 from django.views.decorators.http import require_POST
+from django.utils import timezone
 
-from .models import AnswerOption, Attempt, Question, Response, Test
+from .models import AnswerOption, Attempt, LectureQuizBatch, Question, Response, Test
 from .similarity import similar_questions
 from .forms import AnswerOptionFormSet, LectureQuizForm, QuestionForm, TestForm
-from .lecture_quiz import LectureQuizError, generate_quiz
+from .lecture_quiz import LectureQuizError, generate_batch, plan_quiz
 from users.models import Profile
 from users.permissions import manager_required, admin_required
 
@@ -21,7 +23,7 @@ from users.permissions import manager_required, admin_required
 def manage_tests(request):
     tests = (
         Test.objects.select_related('discipline')
-        .annotate(qcount=Count('questions'))
+        .annotate(qcount=Count('questions', distinct=True), batch_count=Count('lecture_batches', distinct=True))
         .order_by('discipline__name', 'title')
     )
     return render(request, 'manage/manage_tests.html', {'tests': tests})
@@ -41,21 +43,73 @@ def manage_test_new(request):
     })
 
 
+BATCH_LEASE = timedelta(minutes=20)
+
+
 @manager_required
 def manage_generate_quiz(request):
     form = LectureQuizForm(request.POST, request.FILES) if request.method == 'POST' else LectureQuizForm()
     if request.method == 'POST' and form.is_valid():
         data = form.cleaned_data
         try:
-            questions = generate_quiz(data['materials'], data['count'], data['difficulty'])
+            batches = plan_quiz(data['materials'], data['count'])
         except LectureQuizError as exc:
             form.add_error(None, str(exc))
         else:
             with transaction.atomic():
                 test = Test.objects.create(title=data['title'], discipline=data['discipline'], archived=True)
-                for text, explanation, options, correct, reference, excerpt in questions:
+                LectureQuizBatch.objects.bulk_create([
+                    LectureQuizBatch(test=test, difficulty=data['difficulty'], fragments=fragments)
+                    for fragments in batches
+                ])
+            return redirect(reverse('manage_quiz_progress', args=[test.pk]) + '?start=1')
+    return render(request, 'manage/generate_quiz.html', {'form': form})
+
+
+@manager_required
+def manage_quiz_progress(request, test_id):
+    test = get_object_or_404(Test, pk=test_id)
+    batches = list(test.lecture_batches.order_by('pk'))
+    if not batches:
+        raise Http404
+    cutoff = timezone.now() - BATCH_LEASE
+    for batch in batches:
+        batch.running = batch.started_at is not None and batch.started_at > cutoff
+    return render(request, 'manage/quiz_progress.html', {
+        'test': test, 'batches': batches, 'ready': sum(batch.status == 'done' for batch in batches),
+        'autostart': request.GET.get('start') == '1',
+    })
+
+
+@manager_required
+@require_POST
+def manage_quiz_batch(request, batch_id):
+    batch = get_object_or_404(LectureQuizBatch, pk=batch_id)
+    claimed = timezone.now()
+    rows = LectureQuizBatch.objects.filter(pk=batch.pk).exclude(status='done')
+    available = Q(started_at__isnull=True) | Q(started_at__lte=claimed - BATCH_LEASE)
+    if not rows.filter(available).update(started_at=claimed, attempts=F('attempts') + 1):
+        return redirect('manage_quiz_progress', test_id=batch.test_id)
+
+    owned = rows.filter(started_at=claimed)
+    questions = Question.objects.filter(test_id=batch.test_id)
+    existing = {text.casefold() for text in questions.values_list('text', flat=True)}
+    try:
+        text, explanation, options, correct, reference, excerpt = generate_batch(
+            batch.fragments, batch.difficulty, existing, owned.values_list('attempts', flat=True).get(),
+        )
+    except LectureQuizError as exc:
+        owned.update(status='failed', started_at=None, error=str(exc))
+    else:
+        with transaction.atomic():
+            if owned.update(status='done', started_at=None, error='', fragments=[]):
+                if any(saved.casefold() == text.casefold() for saved in questions.values_list('text', flat=True)):
+                    LectureQuizBatch.objects.filter(pk=batch.pk).update(
+                        status='failed', fragments=batch.fragments, error='Такой вопрос уже есть. Повторите партию.',
+                    )
+                else:
                     question = Question.objects.create(
-                        test=test, text=text,
+                        test_id=batch.test_id, text=text,
                         explanation=f'{explanation}\n\nФрагмент лекции: {excerpt}',
                         source=reference,
                     )
@@ -63,9 +117,7 @@ def manage_generate_quiz(request):
                         AnswerOption(question=question, text=option, is_correct=i == correct)
                         for i, option in enumerate(options)
                     ])
-            messages.success(request, 'Черновик готов. Проверьте ответы и источники, затем снимите отметку «В архиве» в настройках теста.')
-            return redirect('manage_questions', test_id=test.id)
-    return render(request, 'manage/generate_quiz.html', {'form': form})
+    return redirect('manage_quiz_progress', test_id=batch.test_id)
 
 
 @manager_required
@@ -74,8 +126,11 @@ def manage_test_edit(request, test_id):
     if request.method == 'POST':
         form = TestForm(request.POST, instance=test)
         if form.is_valid():
-            form.save()
-            return redirect('manage_tests')
+            if not form.cleaned_data['archived'] and test.lecture_batches.exclude(status='done').exists():
+                form.add_error('archived', 'Сначала завершите генерацию всех партий.')
+            else:
+                form.save()
+                return redirect('manage_tests')
     else:
         form = TestForm(instance=test)
     return render(request, 'manage/manage_test_form.html', {
@@ -97,7 +152,7 @@ def manage_questions(request, test_id):
     test = get_object_or_404(Test, id=test_id)
     questions = test.questions.prefetch_related('options')
     return render(request, 'manage/manage_questions.html', {
-        'test': test, 'questions': questions,
+        'test': test, 'questions': questions, 'has_batches': test.lecture_batches.exists(),
     })
 
 

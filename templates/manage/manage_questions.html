@@ -4,6 +4,7 @@
 <div class="page-head">
     <h1>{{ test.title }}</h1>
     <div class="hero-actions">
+        {% if has_batches %}<a href="{% url 'manage_quiz_progress' test.id %}" class="btn-ghost">Партии генерации</a>{% endif %}
         {% if test.archived %}<a href="{% url 'manage_test_edit' test.id %}" class="btn-ghost">Настройки теста</a>{% endif %}
         <a href="{% url 'manage_question_new' test.id %}" class="btn-blue">+ Новый вопрос</a>
     </div>
