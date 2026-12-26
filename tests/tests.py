@@ -533,8 +533,9 @@ class LectureQuizTests(TestCase):
         self.assertEqual((first.attempts, second.attempts), (1, 2))
         self.assertEqual(second.fragments, [])
 
+    @patch('tests.lecture_quiz._check_questions', return_value=True)
     @patch('tests.lecture_quiz._complete')
-    def test_active_batch_is_not_repeated_and_expired_batch_is_recovered(self, complete):
+    def test_active_batch_is_not_repeated_and_expired_batch_is_recovered(self, complete, check):
         batch = self._plan().lecture_batches.get()
         LectureQuizBatch.objects.filter(pk=batch.pk).update(started_at=timezone.now(), attempts=1)
         self._run(batch)
@@ -557,8 +558,9 @@ class LectureQuizTests(TestCase):
         complete.assert_not_called()
 
 
+    @patch('tests.lecture_quiz._check_questions', return_value=True)
     @patch('tests.lecture_quiz._complete')
-    def test_batch_retry_uses_the_next_fragment_from_the_same_file(self, complete):
+    def test_batch_retry_uses_the_next_fragment_from_the_same_file(self, complete, check):
         fragments = [(i, ('lecture.pdf', 'стр.', i, f'Excerpt number {i}.')) for i in range(1, 5)]
         complete.side_effect = [
             [{**self.model_question, 'fragment': 1}],
