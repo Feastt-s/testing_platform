@@ -33,6 +33,35 @@
 
 <script>
 const deadline = Number('{{ deadline_ms|stringformat:"d" }}');
+const form = document.getElementById('test-form');
+const submission = form.elements.submission_id.value;
+const draftKey = 'quiz-draft:{{ test.pk|stringformat:"d" }}';
+const choices = [...form.querySelectorAll('input[type="radio"], input[type="checkbox"]')];
+
+if (!deadline || Date.now() < deadline) {
+    try {
+        const draft = JSON.parse(sessionStorage.getItem(draftKey));
+        if (draft?.submission === submission && Array.isArray(draft.selected)) {
+            const selected = new Set(draft.selected);
+            for (const choice of choices) {
+                choice.checked = selected.has(choice.value);
+            }
+        }
+    } catch {
+        // The form still works when browser storage is unavailable.
+    }
+
+    form.addEventListener('change', () => {
+        if (deadline && Date.now() >= deadline) return;
+        try {
+            const selected = choices.filter(choice => choice.checked).map(choice => choice.value);
+            sessionStorage.setItem(draftKey, JSON.stringify({submission, selected}));
+        } catch {
+            // Draft saving is optional when storage is unavailable.
+        }
+    });
+}
+
 if (deadline) {
     const timer = document.getElementById('timer');
     const updateTimer = () => {
