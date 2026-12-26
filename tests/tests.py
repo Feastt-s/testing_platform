@@ -3,12 +3,14 @@ from datetime import timedelta
 from threading import Barrier, Event, current_thread
 from unittest.mock import patch
 
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Group, User
 from django.db import connections
 from django.db.models import QuerySet
-from django.test import RequestFactory, TestCase, TransactionTestCase
+from django.test import Client, RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
+
+from users.permissions import TEACHER_GROUP
 
 from .manage_views import _student_rows
 from .models import AnswerOption, Attempt, Discipline, Question, Test
@@ -181,3 +183,57 @@ class TeacherReportTests(TestCase):
         self.assertTrue(current['passed'])
         self.assertEqual(legacy['total_weight'], 4)
         self.assertFalse(legacy['passed'])
+
+
+class SimilarQuestionTests(TestCase):
+    def setUp(self):
+        self.teacher = User.objects.create_user(username='teacher')
+        self.teacher.groups.add(Group.objects.get(name=TEACHER_GROUP))
+        discipline = Discipline.objects.create(name='Signal processing')
+        self.quiz = Test.objects.create(discipline=discipline, title='Filters')
+        self.url = reverse('manage_similar_questions')
+
+    def test_teacher_finds_three_ranked_matches_from_the_bank(self):
+        other = Test.objects.create(discipline=self.quiz.discipline, title='Another test')
+        text = 'Как работает фильтр низких частот?'
+        exact = Question.objects.create(test=other, text=text)
+        close = Question.objects.create(test=self.quiz, text='Для чего нужен фильтр низких частот?')
+        Question.objects.create(test=self.quiz, text='Где применяется фильтр низких частот?')
+        Question.objects.create(test=self.quiz, text='Когда применяют фильтры низких частот?')
+        unrelated = Question.objects.create(test=self.quiz, text='Строение атома углерода')
+
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.teacher)
+        form = client.get(reverse('manage_question_new', args=[self.quiz.pk]))
+        self.assertContains(form, 'id="find-similar"')
+        self.assertContains(form, self.url)
+        csrf_token = form.cookies['csrftoken'].value
+        self.assertEqual(client.post(self.url, {'text': text}).status_code, 403)
+        response = client.post(self.url, {'text': text.upper()}, headers={'X-CSRFToken': csrf_token})
+
+        self.assertEqual(response.status_code, 200)
+        matches = response.json()['matches']
+        self.assertEqual(len(matches), 3)
+        self.assertEqual(matches[0], {
+            'text': text,
+            'test_title': other.title,
+            'url': reverse('manage_question_edit', args=[exact.pk]),
+        })
+        self.assertIn(close.text, [match['text'] for match in matches])
+        self.assertNotIn(unrelated.text, [match['text'] for match in matches])
+
+    def test_rejects_bad_input_and_returns_no_unrelated_matches(self):
+        self.client.force_login(self.teacher)
+        Question.objects.create(test=self.quiz, text='Фильтр низких частот')
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+        for text in ('  ', 'a' * 4001):
+            with self.subTest(length=len(text)):
+                self.assertEqual(self.client.post(self.url, {'text': text}).status_code, 400)
+        for text in ('123?', 'Открытие Америки'):
+            with self.subTest(text=text):
+                self.assertEqual(self.client.post(self.url, {'text': text}).json(), {'matches': []})
+
+    def test_bank_is_not_exposed_to_students(self):
+        self.client.force_login(User.objects.create_user(username='student'))
+        response = self.client.post(self.url, {'text': 'Фильтр низких частот'})
+        self.assertRedirects(response, reverse('login') + '?next=' + self.url)

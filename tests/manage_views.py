@@ -3,11 +3,14 @@ import csv
 from django.db import transaction
 from django.db.models import Count, F, Sum, Window
 from django.db.models.functions import RowNumber
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
+from django.urls import reverse
+from django.views.decorators.http import require_POST
 
 from .models import Test, Question, Attempt, Response
+from .similarity import similar_questions
 from .forms import TestForm, QuestionForm, AnswerOptionFormSet
 from users.models import Profile
 from users.permissions import manager_required, admin_required
@@ -95,6 +98,25 @@ def manage_question_edit(request, question_id=None, test_id=None):
     return render(request, 'manage/manage_question_form.html', {
         'form': form, 'formset': formset, 'test': test, 'question': question,
     })
+
+
+@manager_required
+@require_POST
+def manage_similar_questions(request):
+    text = request.POST.get('text', '').strip()
+    if not text or len(text) > 4000:
+        return JsonResponse({'error': 'Введите текст вопроса длиной до 4000 символов.'}, status=400)
+
+    questions = Question.objects.select_related('test').only('text', 'test__title').iterator()
+    matches = similar_questions(text, questions)
+    return JsonResponse({'matches': [
+        {
+            'text': question.text,
+            'test_title': question.test.title,
+            'url': reverse('manage_question_edit', args=[question.pk]),
+        }
+        for question in matches
+    ]})
 
 
 @manager_required

@@ -12,6 +12,12 @@
         <div class="form-group">
             <label for="{{ field.id_for_label }}">{{ field.label }}</label>
             {{ field }}
+            {% if not question.pk and field.name == 'text' %}
+                <button type="button" class="btn-ghost" id="find-similar"
+                        data-url="{% url 'manage_similar_questions' %}">Найти похожие вопросы</button>
+                <p id="similar-status" class="muted small" role="status"></p>
+                <ul id="similar-results"></ul>
+            {% endif %}
             {% if field.errors %}<div class="error">{{ field.errors }}</div>{% endif %}
         </div>
     {% endfor %}
@@ -41,4 +47,59 @@
         <a href="{% url 'manage_questions' test.id %}" class="btn-ghost">Отмена</a>
     </div>
 </form>
+
+{% if not question.pk %}
+<script>
+(() => {
+    const button = document.getElementById('find-similar');
+    const text = document.getElementById('{{ form.text.id_for_label|escapejs }}');
+    const status = document.getElementById('similar-status');
+    const results = document.getElementById('similar-results');
+
+    text.addEventListener('input', () => {
+        results.replaceChildren();
+        status.textContent = '';
+    });
+
+    button.addEventListener('click', async () => {
+        const query = text.value.trim();
+        results.replaceChildren();
+        if (!query || query.length > 4000) {
+            status.textContent = 'Введите текст вопроса длиной до 4000 символов.';
+            return;
+        }
+
+        button.disabled = true;
+        status.textContent = 'Ищем похожие вопросы…';
+        try {
+            const response = await fetch(button.dataset.url, {
+                method: 'POST',
+                body: new URLSearchParams({
+                    text: query,
+                    csrfmiddlewaretoken: button.form.elements.csrfmiddlewaretoken.value,
+                }),
+            });
+            if (!response.ok) throw new Error('Search failed');
+            const {matches} = await response.json();
+            if (query !== text.value.trim()) return;
+            status.textContent = matches.length ? 'Похожие вопросы в банке' : 'Похожих вопросов не найдено.';
+            for (const match of matches) {
+                const item = document.createElement('li');
+                const link = document.createElement('a');
+                link.href = match.url;
+                link.target = '_blank';
+                link.rel = 'noopener';
+                link.textContent = match.text;
+                item.append(link, ' · ' + match.test_title);
+                results.append(item);
+            }
+        } catch {
+            if (query === text.value.trim()) status.textContent = 'Не удалось выполнить поиск. Попробуйте ещё раз.';
+        } finally {
+            button.disabled = false;
+        }
+    });
+})();
+</script>
+{% endif %}
 {% endblock %}

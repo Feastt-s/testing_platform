@@ -19,6 +19,7 @@ urlpatterns = [
     path('manage/test/<int:test_id>/delete/', manage_views.manage_test_delete, name='manage_test_delete'),
     path('manage/test/<int:test_id>/questions/', manage_views.manage_questions, name='manage_questions'),
     path('manage/test/<int:test_id>/question/new/', manage_views.manage_question_edit, name='manage_question_new'),
+    path('manage/questions/similar/', manage_views.manage_similar_questions, name='manage_similar_questions'),
     path('manage/question/<int:question_id>/edit/', manage_views.manage_question_edit, name='manage_question_edit'),
     path('manage/question/<int:question_id>/delete/', manage_views.manage_question_delete, name='manage_question_delete'),
     path('manage/clear-stats/', manage_views.manage_clear_stats, name='manage_clear_stats'),
