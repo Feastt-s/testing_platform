@@ -302,8 +302,9 @@ class LectureQuizTests(TestCase):
         batch.refresh_from_db()
         return response
 
+    @patch('tests.lecture_quiz._check_questions', return_value=True)
     @patch('tests.lecture_quiz.build_opener')
-    def test_creates_archived_draft_with_local_source(self, opener):
+    def test_creates_archived_draft_with_local_source(self, opener, check):
         data = {'choices': [{'message': {'content': json.dumps({'questions': [self.model_question]})}}]}
         opener.return_value.open.return_value = BytesIO(json.dumps(data).encode())
         page = self.client.get(self.url)
@@ -339,9 +340,14 @@ class LectureQuizTests(TestCase):
         self.assertFalse(test.questions.exists())
         self.assertEqual(batch.status, 'failed')
 
+    @patch('tests.lecture_quiz._request_json')
     @patch('tests.lecture_quiz._complete')
-    def test_easy_and_medium_use_distinct_grounded_tasks(self, complete):
+    def test_easy_and_medium_use_distinct_grounded_tasks(self, complete, request_json):
         complete.return_value = [self.model_question]
+        request_json.side_effect = [
+            {'checks': [{'id': 0, 'answer': 0}]}, {'checks': [{'id': 0, 'answer': 3}]},
+            {'checks': [{'id': 0, 'supported': True, 'applied': True}]},
+        ] * 2
         for difficulty, instruction in [('easy', 'один явно названный факт'),
                                         ('medium', 'понимание одной связи')]:
             data = self._upload()
@@ -366,8 +372,9 @@ class LectureQuizTests(TestCase):
         self.assertEqual(opener.return_value.open.call_count, 1)
 
 
+    @patch('tests.lecture_quiz._check_questions', return_value=True)
     @patch('tests.lecture_quiz._complete')
-    def test_pptx_display_order_and_pdf_references(self, complete):
+    def test_pptx_display_order_and_pdf_references(self, complete, check):
         pptx = BytesIO()
         with ZipFile(pptx, 'w') as archive:
             archive.writestr('ppt/presentation.xml', """
@@ -426,7 +433,7 @@ class LectureQuizTests(TestCase):
         request_json.side_effect = [
             {'questions': [self.model_question]}, solved, reversed_solved, rejected,
             {'questions': [{**self.model_question, 'text': 'What happens to high frequencies?'}]},
-            solved, solved, reversed_solved, approved,
+            solved, reversed_solved, approved,
         ]
         data = self._upload()
         data['difficulty'] = 'hard'
@@ -447,6 +454,36 @@ class LectureQuizTests(TestCase):
         self.assertEqual(request_json.call_args_list[3].args[2], 'review_hard')
 
     @patch('tests.lecture_quiz._request_json')
+    def test_medium_rejects_a_semantic_duplicate_before_saving(self, request_json):
+        from .lecture_quiz import _check_questions
+        question = ('What is the sampling frequency?', 'The excerpt names sampling frequency.',
+                    ['fs', 'f', 'T', 'N'], 0, 'lecture.pdf — стр. 1',
+                    'Sampling frequency is the number of samples per second.')
+        request_json.side_effect = [
+            {'checks': [{'id': 0, 'answer': 0}]},
+            {'checks': [{'id': 0, 'answer': 3}]},
+            {'checks': [{'id': 0, 'supported': True, 'applied': True}]},
+            {'checks': [{'id': 0, 'duplicate': True}]},
+        ]
+        self.assertFalse(_check_questions(
+            [question], 'medium', {'What does sampling frequency represent?'}
+        ))
+        self.assertEqual(request_json.call_args_list[-1].args[2], 'check_duplicate')
+
+    @patch('tests.lecture_quiz._request_json')
+    @patch('tests.lecture_quiz._complete')
+    def test_rejected_question_is_not_added_to_seen_before_retry(self, complete, request_json):
+        from .lecture_quiz import LectureQuizError
+        complete.return_value = [self.model_question]
+        request_json.side_effect = [
+            {'checks': [{'id': 0, 'answer': -1}]}, {'checks': [{'id': 0, 'answer': -1}]},
+        ]
+        seen = set()
+        with self.assertRaises(LectureQuizError):
+            generate_batch([(1, ('lecture.pdf', 'стр.', 1, self.excerpt))], 'easy', seen, 1)
+        self.assertFalse(seen)
+
+    @patch('tests.lecture_quiz._request_json')
     def test_hard_never_saves_a_question_without_agreement(self, request_json):
         def model(messages, schema, name, max_tokens):
             if name == 'lecture_quiz':
@@ -459,12 +496,13 @@ class LectureQuizTests(TestCase):
         data['difficulty'] = 'hard'
         test = self._plan(data)
         response = self._run(test.lecture_batches.get())
-        self.assertContains(response, 'не подтвердились по отрывку')
+        self.assertContains(response, 'не прошли проверку')
         self.assertFalse(test.questions.exists())
 
 
+    @patch('tests.lecture_quiz._check_questions', return_value=True)
     @patch('tests.lecture_quiz._complete')
-    def test_partial_draft_retries_only_the_failed_batch(self, complete):
+    def test_partial_draft_retries_only_the_failed_batch(self, complete, check):
         data = self._upload()
         data['count'] = 2
         test = self._plan(data)

@@ -3,12 +3,14 @@ import re
 from itertools import groupby
 from pathlib import PurePath
 from posixpath import join, normpath
+from types import SimpleNamespace
 from xml.etree import ElementTree
 from zipfile import ZipFile
 from textwrap import wrap
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from pypdf import PdfReader
+from .similarity import similar_questions
 
 
 class LectureQuizError(Exception):
@@ -194,7 +196,7 @@ def _repair_excerpts(questions):
     return [(*fields, _readable_excerpt(excerpt, repairs)) for *fields, excerpt in questions]
 
 
-def _check_hard_questions(questions):
+def _check_questions(questions, difficulty, seen):
     def decide(items, instructions, fields, name):
         schema = {
             'type': 'object', 'required': ['checks'], 'additionalProperties': False,
@@ -226,8 +228,8 @@ def _check_hard_questions(questions):
     blind = [dict(id=i, text=text, options=options, excerpt=excerpt)
              for i, (text, _, options, _, _, excerpt) in enumerate(questions)]
     solve_instruction = (
-        'Реши задачи без ключа. answer — индекс единственного верного варианта (0–3). '
-        'Если правила или данных не хватает либо верных вариантов несколько, укажи -1.'
+        'Реши вопрос без ключа. answer — индекс единственного верного варианта (0–3). '
+        'Если отрывок не подтверждает ответ, данных не хватает либо верных вариантов несколько, укажи -1.'
     )
     answer_field = {'answer': {'type': 'integer', 'minimum': -1, 'maximum': 3}}
     solved = decide(blind, solve_instruction, answer_field, 'solve_hard')
@@ -252,18 +254,34 @@ def _check_hard_questions(questions):
             i = item['id']
             votes[i] += agreed(tie_break, i, (questions[i][3] - 1) % 4)
 
+    if any(votes.get(i) != 2 for i in range(len(questions))):
+        return False
     review = [{**item, 'correct': questions[item['id']][3], 'explanation': questions[item['id']][1]}
-              for item in blind if votes[item['id']] == 2]
-    if not review:
-        return []
+              for item in blind]
     checked = decide(
-        review, 'supported=true только когда правило есть в отрывке и объяснение верно применяет его '
-        'к данным задачи, без дополнительных предположений. applied=true только если для ответа надо '
-        'использовать конкретные условия или числа, а не просто узнать определение.',
+        review, 'supported=true только если правильный ответ и объяснение подтверждаются отрывком. '
+        'Для сложного уровня applied=true только если ответ требует применить правило к данным задачи; '
+        'для остальных уровней applied=true.',
         {'supported': {'type': 'boolean'}, 'applied': {'type': 'boolean'}}, 'review_hard',
     )
-    return [question for i, question in enumerate(questions)
-            if i in checked and checked[i].get('supported') is True and checked[i].get('applied') is True]
+    if any(checked.get(i, {}).get('supported') is not True
+           or (difficulty == 'hard' and checked[i].get('applied') is not True)
+           for i in range(len(questions))):
+        return False
+
+    candidates = [SimpleNamespace(pk=i, text=text) for i, text in enumerate(seen)]
+    for i, (text, *_rest) in enumerate(questions):
+        matches = similar_questions(text, candidates)
+        if matches:
+            items = [{'id': i, 'question': text, 'existing': [match.text for match in matches]}]
+            duplicates = decide(
+                items, 'duplicate=true только если новый вопрос проверяет по существу тот же факт, '
+                'связь или правило, что один из existing. Общая тема сама по себе не означает дубль.',
+                {'duplicate': {'type': 'boolean'}}, 'check_duplicate',
+            )
+            if duplicates[i].get('duplicate') is not False:
+                return False
+    return True
 
 
 def plan_quiz(files, count):
@@ -287,8 +305,9 @@ def generate_batch(fragments, difficulty, seen, attempts):
     offset = (attempts - 1) % len(fragments)
     sources = (fragments[offset:] + fragments[:offset])[:3]
     questions = _repair_excerpts(_generate_questions(sources, 1, difficulty, seen))
-    if difficulty == 'hard' and not _check_hard_questions(questions):
-        raise LectureQuizError('Ключ или объяснение не подтвердились по отрывку. Повторите эту партию.')
+    if not _check_questions(questions, difficulty, seen):
+        raise LectureQuizError('Ключ, объяснение или уникальность не прошли проверку. Повторите эту партию.')
+    seen.add(questions[0][0].casefold())
     return questions[0]
 
 
@@ -346,7 +365,6 @@ def _generate_questions(fragments, count, difficulty, seen):
             name, unit, number, excerpt = sources[fragment]
             reference = f'{name[:200]} — {unit} {number}, отрывок №{fragment}'
             checked.append((text, explanation, options, correct, reference, excerpt))
-        seen.update(batch_seen)
         return checked
     except (AttributeError, KeyError, TypeError, ValueError) as exc:
         raise LectureQuizError('Модель вернула некорректный черновик. Попробуйте ещё раз или запросите меньше вопросов.') from exc
