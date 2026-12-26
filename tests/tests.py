@@ -1,14 +1,20 @@
+import json
+from io import BytesIO
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Barrier, Event, current_thread
 from unittest.mock import patch
 
 from django.contrib.auth.models import Group, User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connections
 from django.db.models import QuerySet
 from django.test import Client, RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
+
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from users.permissions import TEACHER_GROUP
 
@@ -237,3 +243,84 @@ class SimilarQuestionTests(TestCase):
         self.client.force_login(User.objects.create_user(username='student'))
         response = self.client.post(self.url, {'text': 'Фильтр низких частот'})
         self.assertRedirects(response, reverse('login') + '?next=' + self.url)
+
+
+class LectureQuizTests(TestCase):
+    def setUp(self):
+        teacher = User.objects.create_user(username='teacher')
+        teacher.groups.add(Group.objects.get(name=TEACHER_GROUP))
+        self.client.force_login(teacher)
+        self.discipline = Discipline.objects.create(name='Signals')
+        self.url = reverse('manage_generate_quiz')
+        self.excerpt = 'A low pass filter passes low frequencies and attenuates high frequencies.'
+        self.model_question = {
+            'text': 'What does a low pass filter do?',
+            'options': ['Attenuates high frequencies', 'Amplifies noise', 'Stops all frequencies', 'Only shifts phase'],
+            'correct': 0, 'explanation': 'High frequencies are attenuated.', 'fragment': 1,
+        }
+
+    def _upload(self, pdf=None):
+        if pdf is None:
+            writer = PdfWriter()
+            page = writer.add_blank_page(200, 200)
+            page[NameObject('/Resources')] = DictionaryObject({
+                NameObject('/Font'): DictionaryObject({
+                    NameObject('/F1'): DictionaryObject({
+                        NameObject('/Type'): NameObject('/Font'),
+                        NameObject('/Subtype'): NameObject('/Type1'),
+                        NameObject('/BaseFont'): NameObject('/Helvetica'),
+                    }),
+                }),
+            })
+            stream = DecodedStreamObject()
+            stream.set_data(f'BT /F1 12 Tf 12 100 Td ({self.excerpt}) Tj ET'.encode())
+            page[NameObject('/Contents')] = stream
+            output = BytesIO()
+            writer.write(output)
+            pdf = output.getvalue()
+        return dict(title='Filters', discipline=self.discipline.pk, count=1, difficulty='hard',
+                    pdf=SimpleUploadedFile('lecture.pdf', pdf, content_type='application/pdf'))
+
+    @patch('tests.lecture_quiz.build_opener')
+    def test_creates_archived_draft_with_local_source(self, opener):
+        data = {'choices': [{'message': {'content': json.dumps({'questions': [self.model_question]})}}]}
+        opener.return_value.open.return_value = BytesIO(json.dumps(data).encode())
+        page = self.client.get(self.url)
+        self.assertContains(page, 'multipart/form-data')
+        self.assertNotContains(page, 'cdn.jsdelivr.net')
+        response = self.client.post(self.url, self._upload())
+        self.assertEqual(response.status_code, 302)
+        test = Test.objects.get()
+        self.assertRedirects(response, reverse('manage_questions', args=[test.pk]))
+        self.assertTrue(test.archived)
+        self.assertNotContains(self.client.get(reverse('test_list')), 'Filters')
+        question = test.questions.get()
+        self.assertIn(self.excerpt, question.explanation)
+        self.assertIn('отрывок №1', question.source)
+        self.assertEqual(question.options.get(is_correct=True).text, self.model_question['options'][0])
+        request = opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, 'http://127.0.0.1:8087/v1/chat/completions')
+        self.assertEqual(opener.call_args.args[0].proxies, {})
+        prompt = json.loads(request.data)['messages'][1]['content']
+        self.assertIn(self.excerpt, prompt)
+        self.assertIn('новой ситуации', prompt)
+
+    @patch('tests.lecture_quiz._complete')
+    def test_invalid_pdf_or_fragment_never_creates_a_draft(self, complete):
+        bad = self.client.post(self.url, self._upload(b'not a PDF'))
+        self.assertContains(bad, 'Не удалось прочитать PDF')
+        complete.assert_not_called()
+        complete.return_value = [{**self.model_question, 'fragment': 999}]
+        invalid = self.client.post(self.url, self._upload())
+        self.assertContains(invalid, 'некорректный черновик')
+        self.assertFalse(Test.objects.exists())
+
+    @patch('tests.lecture_quiz.build_opener')
+    def test_unavailable_model_and_student_access(self, opener):
+        opener.return_value.open.side_effect = ConnectionRefusedError
+        failure = self.client.post(self.url, self._upload())
+        self.assertContains(failure, 'Локальная модель недоступна')
+        self.assertFalse(Test.objects.exists())
+        self.client.force_login(User.objects.create_user(username='student'))
+        self.assertRedirects(self.client.post(self.url, self._upload()), reverse('login') + '?next=' + self.url)
+        self.assertEqual(opener.return_value.open.call_count, 1)

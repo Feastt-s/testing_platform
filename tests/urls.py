@@ -14,6 +14,7 @@ urlpatterns = [
     path('mistakes/practice/', views.practice_view, name='practice'),
 
     path('manage/', manage_views.manage_tests, name='manage_tests'),
+    path('manage/test/from-pdf/', manage_views.manage_generate_quiz, name='manage_generate_quiz'),
     path('manage/test/new/', manage_views.manage_test_new, name='manage_test_new'),
     path('manage/test/<int:test_id>/edit/', manage_views.manage_test_edit, name='manage_test_edit'),
     path('manage/test/<int:test_id>/delete/', manage_views.manage_test_delete, name='manage_test_delete'),

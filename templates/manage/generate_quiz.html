@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% block title %}Создать тест из PDF{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Создать тест из PDF</h1></div>
+<p class="muted">Загрузите PDF с текстом до 10 МБ и 60 страниц. Модель создаст черновик из выбранных отрывков. Проверьте его перед публикацией.</p>
+<form method="post" enctype="multipart/form-data" class="card form-card" id="lecture-quiz-form">
+    {% csrf_token %}
+    {{ form.non_field_errors }}
+    {% for field in form %}
+        <div class="form-group">
+            {{ field.label_tag }}
+            {{ field }}
+            {{ field.errors }}
+        </div>
+    {% endfor %}
+    <div class="hero-actions">
+        <button type="submit" class="btn-blue">Сгенерировать черновик</button>
+        <a href="{% url 'manage_tests' %}" class="btn-ghost">Отмена</a>
+    </div>
+    <p role="status" id="generation-status"></p>
+</form>
+<script>
+document.getElementById('lecture-quiz-form').addEventListener('submit', event => {
+    event.currentTarget.querySelector('button').disabled = true;
+    document.getElementById('generation-status').textContent = 'Модель готовит черновик. Это может занять несколько минут.';
+});
+</script>
+{% endblock %}

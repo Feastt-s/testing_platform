@@ -9,9 +9,10 @@ from django.contrib import messages
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
-from .models import Test, Question, Attempt, Response
+from .models import AnswerOption, Attempt, Question, Response, Test
 from .similarity import similar_questions
-from .forms import TestForm, QuestionForm, AnswerOptionFormSet
+from .forms import AnswerOptionFormSet, LectureQuizForm, QuestionForm, TestForm
+from .lecture_quiz import LectureQuizError, generate_quiz
 from users.models import Profile
 from users.permissions import manager_required, admin_required
 
@@ -38,6 +39,35 @@ def manage_test_new(request):
     return render(request, 'manage/manage_test_form.html', {
         'form': form, 'title': 'Новый тест',
     })
+
+
+@manager_required
+def manage_generate_quiz(request):
+    form = LectureQuizForm(request.POST, request.FILES) if request.method == 'POST' else LectureQuizForm()
+    if request.method == 'POST' and form.is_valid():
+        data = form.cleaned_data
+        pdf = data['pdf']
+        try:
+            questions = generate_quiz(pdf, data['count'], data['difficulty'])
+        except LectureQuizError as exc:
+            form.add_error(None, str(exc))
+        else:
+            with transaction.atomic():
+                test = Test.objects.create(title=data['title'], discipline=data['discipline'], archived=True)
+                for text, explanation, options, correct, fragment, page, excerpt in questions:
+                    reference = f'стр. {page}, отрывок №{fragment}'
+                    question = Question.objects.create(
+                        test=test, text=text,
+                        explanation=f'{explanation}\n\nФрагмент лекции: {excerpt}',
+                        source=f'{pdf.name[:200]} — {reference}',
+                    )
+                    AnswerOption.objects.bulk_create([
+                        AnswerOption(question=question, text=option, is_correct=i == correct)
+                        for i, option in enumerate(options)
+                    ])
+            messages.success(request, 'Черновик готов. Проверьте ответы и источники, затем снимите отметку «В архиве» в настройках теста.')
+            return redirect('manage_questions', test_id=test.id)
+    return render(request, 'manage/generate_quiz.html', {'form': form})
 
 
 @manager_required

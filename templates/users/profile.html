@@ -70,6 +70,7 @@
 {{ disc_labels|json_script:"disc-labels" }}
 {{ disc_correct|json_script:"disc-correct" }}
 {{ disc_incorrect|json_script:"disc-incorrect" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script>
 if (typeof Chart !== 'undefined') {
 const chartLabels = JSON.parse(document.getElementById('chart-labels').textContent);

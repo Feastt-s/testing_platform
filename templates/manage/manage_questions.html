@@ -3,13 +3,22 @@
 {% block content %}
 <div class="page-head">
     <h1>{{ test.title }}</h1>
-    <a href="{% url 'manage_question_new' test.id %}" class="btn-blue">+ Новый вопрос</a>
+    <div class="hero-actions">
+        {% if test.archived %}<a href="{% url 'manage_test_edit' test.id %}" class="btn-ghost">Настройки теста</a>{% endif %}
+        <a href="{% url 'manage_question_new' test.id %}" class="btn-blue">+ Новый вопрос</a>
+    </div>
 </div>
 
 {% for q in questions %}
     <div class="card">
         <p><b>{{ forloop.counter }}. {{ q.text }}</b></p>
         <p class="muted small">Вес: {{ q.weight }} · вариантов: {{ q.options.count }}{% if q.multiple %} · несколько правильных{% endif %}</p>
+        {% if q.source %}
+            <details>
+                <summary>{{ q.source }}</summary>
+                <p>{{ q.explanation|linebreaksbr }}</p>
+            </details>
+        {% endif %}
         <div class="actions">
             <a href="{% url 'manage_question_edit' q.id %}" class="link">Изменить</a>
             <form method="post" action="{% url 'manage_question_delete' q.id %}" class="inline" onsubmit="return confirm('Удалить вопрос?');">
