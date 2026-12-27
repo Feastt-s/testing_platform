@@ -342,6 +342,32 @@ class LectureQuizTests(TestCase):
 
     @patch('tests.lecture_quiz._request_json')
     @patch('tests.lecture_quiz._complete')
+    def test_rejects_reproducibly_malformed_candidates_before_model_review(self, complete, request_json):
+        invalid_questions = (
+            {'text': 'Как меняется сигнал согласно отрывку 5?'},
+            {'text': 'Как меняется сигнал в отрывке?'},
+            {'text': 'Как меняется сигнал согласно отрывку?'},
+            {'text': 'Как меняется сигнал по отрывку?'},
+            {'text': 'Что означает фильтрация в контексте отрывка?'},
+            {'text': 'Как меняется сигнал в данном отрывке?'},
+            {'options': ['Attenuates high frequencies', 'Как указано в данном отрывке',
+                         'Stops all frequencies', 'Only shifts phase']},
+            {'options': ['Attenuates high frequencies', 'Сдвинуть сигнал на с.', 'Stops all frequencies', 'Only shifts phase']},
+            {'explanation': 'Правильный ответ — вариант 2.'},
+        )
+        for fields in invalid_questions:
+            with self.subTest(fields=fields):
+                complete.return_value = [{**self.model_question, **fields}]
+                test = self._plan()
+                batch = test.lecture_batches.get()
+                self._run(batch)
+
+                self.assertEqual(batch.status, 'failed')
+                self.assertFalse(test.questions.exists())
+        request_json.assert_not_called()
+
+    @patch('tests.lecture_quiz._request_json')
+    @patch('tests.lecture_quiz._complete')
     def test_easy_and_medium_use_distinct_grounded_tasks(self, complete, request_json):
         complete.return_value = [self.model_question]
         request_json.side_effect = [
@@ -358,6 +384,11 @@ class LectureQuizTests(TestCase):
                 prompt = complete.call_args.args[0][1]['content']
                 self.assertIn(instruction, prompt)
                 self.assertIn('Не добавляй фактов', prompt)
+                self.assertIn('не ссылайся в нём на отрывок', prompt)
+                self.assertIn('без оборванных фраз или формул', prompt)
+                self.assertIn('Ровно один вариант должен быть верным', prompt)
+                self.assertIn('обоснуй ответ, указанный в correct', prompt)
+                self.assertIn('без номера или буквы варианта', prompt)
 
     @patch('tests.lecture_quiz.build_opener')
     def test_unavailable_model_and_student_access(self, opener):
@@ -452,6 +483,42 @@ class LectureQuizTests(TestCase):
         reversed_item = json.loads(reversed_prompt.split('\n', 1)[1])[0]
         self.assertEqual(reversed_item['options'], self.model_question['options'][::-1])
         self.assertEqual(request_json.call_args_list[3].args[2], 'review_hard')
+
+    @patch('tests.lecture_quiz._request_json')
+    def test_existing_review_rejects_defects_even_when_solvers_agree(self, request_json):
+        invalid_questions = (
+            ({'text': 'Что сказано в приведённом выше тексте?'}, 'невидимый ученику отрывок'),
+            ({'options': ['Attenuates high frequencies', 'Amplifies…', 'Stops all frequencies', 'Only shifts phase']},
+             'без оборванных фраз или формул'),
+            ({'explanation': 'Правильный вариант — первый.'}, 'при перестановке вариантов'),
+            ({'explanation': 'A low pass filter only shifts phase.'}, 'объяснение обосновывает именно этот ответ'),
+        )
+        for fields, criterion in invalid_questions:
+            with self.subTest(fields=fields):
+                candidate = {**self.model_question, **fields}
+                request_json.reset_mock()
+                request_json.side_effect = [
+                    {'questions': [candidate]},
+                    {'checks': [{'id': 0, 'answer': 0}]},
+                    {'checks': [{'id': 0, 'answer': 3}]},
+                    {'checks': [{'id': 0, 'supported': False, 'applied': True}]},
+                ]
+                test = self._plan()
+                batch = test.lecture_batches.get()
+                self._run(batch)
+
+                self.assertEqual(batch.status, 'failed')
+                self.assertFalse(test.questions.exists())
+                self.assertEqual(request_json.call_count, 4)
+                messages, _, name, _ = request_json.call_args.args
+                self.assertEqual(name, 'review_hard')
+                instruction, payload = messages[1]['content'].split('\n', 1)
+                self.assertIn(criterion, instruction)
+                self.assertIn('его индекс совпадает с correct', instruction)
+                item, = json.loads(payload)
+                self.assertEqual(item['text'], candidate['text'])
+                self.assertEqual(item['options'], candidate['options'])
+                self.assertEqual(item['explanation'], candidate['explanation'])
 
     @patch('tests.lecture_quiz._request_json')
     def test_medium_rejects_a_semantic_duplicate_before_saving(self, request_json):

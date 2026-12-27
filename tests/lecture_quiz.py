@@ -44,6 +44,13 @@ DIFFICULTY = {
 
 
 SPACED_LETTERS = re.compile(r'(?<!\w)(?:[А-Яа-яЁё] ){3,}[А-Яа-яЁё](?!\w)')
+EXCERPT_REFERENCE = re.compile(
+    r'\b(?:в\s+(?:данном\s+)?отрывке\b|в\s+контексте\s+отрывка\b|'
+    r'(?:согласно|по)\s+отрывку\b|отрыв(?:ок|ка|ке|ку|ком)\s+(?:№\s*)?\d+\b)',
+    re.IGNORECASE,
+)
+TRUNCATED_OPTION = re.compile(r'\bна\s+с\.$', re.IGNORECASE)
+POSITIONAL_ANSWER = re.compile(r'\bправильный\s+ответ\s*[:—–-]?\s*вариант\s+(?:№\s*)?[1-4]\b', re.IGNORECASE)
 
 
 def _pdf_pages(file):
@@ -229,6 +236,8 @@ def _check_questions(questions, difficulty, seen):
              for i, (text, _, options, _, _, excerpt) in enumerate(questions)]
     solve_instruction = (
         'Реши вопрос без ключа. answer — индекс единственного верного варианта (0–3). '
+        'Ученик видит только условие и варианты. Используй отрывок для проверки фактов, '
+        'но не восполняй им недостающие данные задачи. '
         'Если отрывок не подтверждает ответ, данных не хватает либо верных вариантов несколько, укажи -1.'
     )
     answer_field = {'answer': {'type': 'integer', 'minimum': -1, 'maximum': 3}}
@@ -259,7 +268,12 @@ def _check_questions(questions, difficulty, seen):
     review = [{**item, 'correct': questions[item['id']][3], 'explanation': questions[item['id']][1]}
               for item in blind]
     checked = decide(
-        review, 'supported=true только если правильный ответ и объяснение подтверждаются отрывком. '
+        review, 'supported=true только если одновременно выполнены все требования: '
+        'вопрос самодостаточен и не ссылается на невидимый ученику отрывок, страницу или слайд; '
+        'все варианты закончены, без оборванных фраз или формул; '
+        'по отрывку верен ровно один вариант, его индекс совпадает с correct, '
+        'а объяснение обосновывает именно этот ответ и сохраняет смысл при перестановке вариантов. '
+        'Объяснение не должно называть номер или букву варианта. '
         'Для сложного уровня applied=true только если ответ требует применить правило к данным задачи; '
         'для остальных уровней applied=true.',
         {'supported': {'type': 'boolean'}, 'applied': {'type': 'boolean'}}, 'review_hard',
@@ -329,8 +343,12 @@ def _generate_questions(fragments, count, difficulty, seen):
         )},
         {'role': 'user', 'content': (
             f'Составь {count} разных вопросов. {DIFFICULTY[difficulty]} '
-            'Дай четыре правдоподобных варианта и ровно один правильный; correct — индекс с нуля. '
+            'Ученик видит только условие и варианты. Включи в условие все необходимые данные '
+            'и не ссылайся в нём на отрывок, страницу или слайд. '
+            'Дай четыре законченных правдоподобных варианта без оборванных фраз или формул. '
+            'Ровно один вариант должен быть верным; correct — его индекс с нуля. '
             f'{grounding}'
+            'В объяснении обоснуй ответ, указанный в correct, по смыслу, без номера или буквы варианта. '
             f'По возможности используй первый отрывок (№{fragments[0][0]}). '
             'Ответ — одно короткое выражение, объяснение — не больше двух предложений. '
             f'Избегай фактов, для которых нужны рисунки или отсутствующие формулы.\n\n{material}'
@@ -360,6 +378,9 @@ def _generate_questions(fragments, count, difficulty, seen):
                     or len({option.casefold() for option in options}) != 4
                     or type(correct) is not int or not 0 <= correct < 4
                     or type(fragment) is not int or fragment not in sources):
+                raise ValueError
+            if (EXCERPT_REFERENCE.search(text) or POSITIONAL_ANSWER.search(explanation)
+                    or any(EXCERPT_REFERENCE.search(option) or TRUNCATED_OPTION.search(option) for option in options)):
                 raise ValueError
             batch_seen.add(text.casefold())
             name, unit, number, excerpt = sources[fragment]
